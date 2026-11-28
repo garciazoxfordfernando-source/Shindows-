@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Back floating window (cyan tint) -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M30,28 L66,28 A6,6 0 0 1 72,34 L72,62 A6,6 0 0 1 66,68 L30,68 A6,6 0 0 1 24,62 L24,34 A6,6 0 0 1 30,28 Z" />
+    <!-- Front primary window (crisp white) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M42,40 L78,40 A6,6 0 0 1 84,46 L84,74 A6,6 0 0 1 78,80 L42,80 A6,6 0 0 1 36,74 L36,46 A6,6 0 0 1 42,40 Z" />
+    <!-- Window header bar cutout -->
+    <path
+        android:fillColor="#1E3A8A"
+        android:pathData="M42,46 L78,46 L78,51 L42,51 Z" />
+    <!-- Resize corner accent -->
+    <path
+        android:fillColor="#06B6D4"
+        android:pathData="M68,74 L78,74 L78,64 L74,64 L74,70 L68,70 Z" />
+</vector>

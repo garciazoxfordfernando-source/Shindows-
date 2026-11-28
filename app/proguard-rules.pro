@@ -1,0 +1,5 @@
+-keep class com.skindows.freeform.bean.MotionEventBean { *; }
+-keep class com.skindows.freeform.IControlService { *; }
+-keep class com.skindows.freeform.IControlService$Stub { *; }
+-keep class com.skindows.freeform.shizuku.ControlService { *; }
+-keep class * implements android.os.IInterface { *; }

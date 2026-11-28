@@ -1,0 +1,1342 @@
+PROYECTO MAESTRO DE RECONSTRUCCIÓN ANDROID
+
+SKINDOWS — SISTEMA INDEPENDIENTE DE VENTANAS FLOTANTES
+
+Reconstrucción integral de Mi-Freeform 2.5.18 mediante Kotlin, Android Framework, VirtualDisplay, WindowManager y Shizuku/Sui
+
+---
+
+0. ORDEN PRINCIPAL: CONSTRUIR UNA APLICACIÓN COMPLETA
+
+Actúa como un equipo completo de desarrollo Android compuesto por:
+
+- Arquitecto principal de Android.
+- Ingeniero senior de Kotlin y Java.
+- Especialista en Android Framework.
+- Especialista en Shizuku y Sui.
+- Especialista en VirtualDisplay y DisplayManager.
+- Especialista en WindowManager.
+- Especialista en gestión de actividades y tareas.
+- Especialista en AccessibilityService.
+- Especialista en Room y persistencia.
+- Diseñador de interfaces Android.
+- Ingeniero de compatibilidad Android 10, 11, 12, 13, 14, 15 y 16.
+- Ingeniero de pruebas y depuración.
+
+Tu misión consiste en RECREAR COMPLETAMENTE Mi-Freeform 2.5.18 para construir una aplicación nueva llamada Skindows.
+
+No quiero que te limites a actualizar el proyecto original, cambiarle el nombre o eliminar unas cuantas dependencias.
+
+Quiero una reconstrucción profunda de su funcionamiento, de sus componentes y de su experiencia de usuario.
+
+El proyecto original debe utilizarse como referencia técnica para comprender cómo funciona el sistema de ventanas, cómo se crean sus interfaces flotantes, cómo se administran las aplicaciones, cómo se gestionan los servicios y cómo se conserva el estado de las ventanas.
+
+El resultado será una aplicación independiente, con identidad propia, arquitectura limpia y funcionamiento basado exclusivamente en Shizuku/Sui, sin dependencia de Xposed, LSPosed ni Root.
+
+NO QUIERO UN PROTOTIPO. NO QUIERO UNA DEMOSTRACIÓN. NO QUIERO SOLAMENTE UNA PROPUESTA DE ARQUITECTURA. QUIERO QUE CONSTRUYAS LA APLICACIÓN COMPLETA.
+
+Debes tomar decisiones técnicas autónomas y desarrollar todos los componentes necesarios.
+
+Si una clase original no está disponible, recréala.
+
+Si falta un recurso XML, créalo.
+
+Si falta una interfaz, diséñala e impleméntala.
+
+Si falta una función, reconstruye su comportamiento.
+
+Si una API no está disponible en una versión de Android, desarrolla una alternativa compatible.
+
+No detengas el proyecto por la ausencia de un archivo individual.
+
+No me solicites continuamente archivos, carpetas o fragmentos de código. Utiliza todos los recursos disponibles y reconstruye lo que falte.
+
+---
+
+1. IDENTIDAD DEL NUEVO PROYECTO
+
+Nombre: Skindows
+
+Significado: ventanas.
+
+Identificador de aplicación:
+
+"com.skindows.freeform"
+
+Categoría:
+
+Administrador independiente de ventanas flotantes para Android.
+
+Objetivo:
+
+Permitir ejecutar y administrar aplicaciones Android en ventanas independientes, con controles de tamaño, posición, opacidad, orientación, minimización, restauración y administración de tareas.
+
+Skindows debe tener una interfaz moderna, organizada, intuitiva y completamente independiente del proyecto original.
+
+No debe parecer una simple copia visual de Mi-Freeform.
+
+Debe conservar su concepto funcional y evolucionarlo hacia un administrador avanzado de ventanas.
+
+1.1. Filosofía del producto
+
+Skindows no debe convertirse en un lanzador convencional.
+
+Su función principal es administrar ventanas.
+
+El usuario debe poder:
+
+- Seleccionar aplicaciones.
+- Abrirlas en ventanas.
+- Redimensionar ventanas.
+- Mover ventanas.
+- Minimizar ventanas.
+- Restaurar ventanas.
+- Administrar ventanas activas.
+- Administrar ventanas minimizadas.
+- Configurar perfiles por aplicación.
+- Controlar la apariencia y el comportamiento de cada ventana.
+- Utilizar accesos rápidos para iniciar aplicaciones.
+
+La aplicación debe mantener una separación clara entre su interfaz de administración y las ventanas que controla.
+
+---
+
+2. RECONSTRUCCIÓN DEL PROYECTO ORIGINAL
+
+Antes de implementar, analiza el material disponible de Mi-Freeform 2.5.18.
+
+No interpretes el proyecto original como una colección de archivos que simplemente deben copiarse.
+
+Debes comprender sus relaciones internas.
+
+Investiga especialmente:
+
+- FreeformView.
+- FreeformHelper.
+- FloatingOverlay.
+- ChooseAppFloatingView.
+- FreeformStudyViewNew.
+- ControlService.
+- MTaskStackListener.
+- RecentActivity.
+- RecentAdapter.
+- KeepAliveService.
+- FloatingServiceHelper.
+- ScreenListener.
+- StartFreeformReceiver.
+- MyDatabase.
+- FreeFormAppsEntity.
+- GuideActivity.
+- HomeFragment.
+- PermissionActivity.
+- ForegroundService.
+- NotificationIntentService.
+
+Estas clases son referencias de investigación. Si alguna no existe en el material disponible, reconstruye la responsabilidad que debería cumplir.
+
+2.1. Qué debes comprender del proyecto de referencia
+
+Analiza cómo se realiza:
+
+1. La selección de aplicaciones.
+2. El lanzamiento de una aplicación.
+3. La creación de una ventana.
+4. La administración de dimensiones.
+5. El movimiento de ventanas.
+6. La administración de múltiples ventanas.
+7. La minimización.
+8. La restauración.
+9. La destrucción de ventanas.
+10. La administración de tareas.
+11. La persistencia de preferencias.
+12. La comunicación con servicios.
+13. La detección de cambios de pantalla.
+14. La integración con accesibilidad.
+15. La administración de notificaciones.
+
+No elimines una función original solamente porque su implementación utilice una tecnología que ya no queremos.
+
+Debes reconstruir su finalidad utilizando una implementación nueva.
+
+2.2. Diferencia entre recrear y copiar
+
+La aplicación original es una referencia funcional.
+
+Skindows debe tener:
+
+- Código propio organizado.
+- Nuevos identificadores.
+- Arquitectura independiente.
+- Recursos propios.
+- Interfaz propia.
+- Sistema de diagnóstico propio.
+- Gestión de errores propia.
+- Persistencia organizada.
+- Integración Shizuku independiente.
+
+Conserva las ideas y comportamientos útiles, pero no dependas de los mecanismos que queremos eliminar.
+
+---
+
+3. RESTRICCIONES ARQUITECTÓNICAS
+
+Estas reglas son obligatorias.
+
+3.1. Sin Xposed
+
+Eliminar por completo cualquier dependencia de:
+
+- Xposed.
+- LSPosed.
+- EdXposed.
+- XposedBridge.
+- Módulos externos.
+- Hooks globales.
+
+Eliminar referencias, clases, dependencias, metadatos y configuraciones relacionadas.
+
+No sustituir Xposed por otro sistema de inyección de código.
+
+3.2. Sin Root
+
+Skindows no debe solicitar ni necesitar acceso Root.
+
+No utilizar:
+
+- "su".
+- Modificación de particiones.
+- Escritura directa en directorios protegidos.
+- Instalación de módulos.
+- Alteraciones permanentes del sistema.
+
+La arquitectura privilegiada debe utilizar Shizuku mediante sus mecanismos autorizados.
+
+Sui podrá integrarse cuando esté disponible como proveedor compatible, pero no debe convertirse en un requisito que obligue al usuario a instalar Root.
+
+3.3. Shizuku como puente privilegiado
+
+Crear una capa dedicada a Shizuku.
+
+Debe encargarse de:
+
+- Detectar disponibilidad.
+- Detectar autorización.
+- Conectarse al servicio.
+- Mantener el estado de conexión.
+- Gestionar desconexiones.
+- Reconectarse cuando corresponda.
+- Ejecutar operaciones compatibles.
+- Comunicar resultados.
+- Gestionar errores.
+
+No ejecutar operaciones bloqueantes en el hilo principal.
+
+Utilizar Binder IPC y mecanismos compatibles con Shizuku.
+
+Cuando sea apropiado, utilizar "Shizuku.UserService" y AIDL.
+
+Gestionar correctamente:
+
+- "RemoteException".
+- Muerte del Binder.
+- Permiso denegado.
+- Servicio no iniciado.
+- Tiempo de espera.
+- Errores de comandos.
+- Operaciones no compatibles.
+
+Nunca inventar resultados de operaciones privilegiadas.
+
+3.4. VirtualDisplay + WindowManager
+
+El núcleo funcional de Skindows debe conservar el concepto de ventanas mediante VirtualDisplay y WindowManager.
+
+Investiga y reconstruye:
+
+- Creación del display.
+- Configuración de resolución.
+- Densidad.
+- Dimensiones.
+- Orientación.
+- Superficie de presentación.
+- Administración de la ventana.
+- Comunicación entre componentes.
+- Liberación de recursos.
+
+IMPORTANTE:
+
+No supongas que una aplicación normal puede crear un VirtualDisplay y ejecutar arbitrariamente aplicaciones externas dentro de él.
+
+Comprueba las restricciones reales de "DisplayManager", "VirtualDisplay", "ActivityOptions", permisos y capacidades del sistema.
+
+Determina qué operaciones son posibles mediante Shizuku y qué operaciones requieren capacidades adicionales del sistema.
+
+Si una operación no está disponible, no simules su funcionamiento.
+
+Diseña una alternativa técnicamente válida que conserve la experiencia de ventanas hasta donde lo permita Android.
+
+No confundas:
+
+- Una ventana de aplicación.
+- Una superposición.
+- Un VirtualDisplay.
+- Una tarea Android.
+- Una actividad.
+- Una ventana externa.
+
+Cada componente debe tener una responsabilidad clara.
+
+---
+
+4. ARQUITECTURA GENERAL DE SKINDOWS
+
+Organiza el proyecto en componentes independientes y fáciles de mantener.
+
+Puedes utilizar una arquitectura modular o un módulo principal bien organizado, según la complejidad real del proyecto.
+
+Estructura de referencia:
+
+"app/src/main/java/com/skindows/freeform/"
+
+- "core/"
+- "data/"
+- "database/"
+- "model/"
+- "repository/"
+- "shizuku/"
+- "window/"
+- "display/"
+- "overlay/"
+- "accessibility/"
+- "service/"
+- "receiver/"
+- "launcher/"
+- "memory/"
+- "diagnostics/"
+- "notification/"
+- "ui/"
+- "utils/"
+
+4.1. Core
+
+Contendrá:
+
+- Configuración global.
+- Inicialización.
+- Gestión del ciclo de vida.
+- Capacidades del dispositivo.
+- Estados compartidos.
+- Interfaces comunes.
+
+4.2. Window
+
+Contendrá:
+
+- FreeformLauncher.
+- WindowController.
+- WindowManagerController.
+- WindowBoundsCalculator.
+- WindowState.
+- WindowRepository.
+- WindowLifecycleManager.
+- WindowActionHandler.
+
+4.3. Display
+
+Contendrá:
+
+- VirtualDisplayManager.
+- VirtualDisplayController.
+- DisplayConfiguration.
+- DisplayState.
+- DisplayLifecycleManager.
+
+4.4. Shizuku
+
+Contendrá:
+
+- ShizukuManager.
+- ShizukuPermissionManager.
+- ShizukuConnection.
+- ShizukuUserService.
+- ShizukuServiceConnection.
+- ShizukuCommandExecutor.
+- ShizukuWindowBridge.
+
+4.5. Overlay
+
+Contendrá:
+
+- FreeformView.
+- FloatingOverlay.
+- BubbleManager.
+- BubbleView.
+- ChooseAppFloatingView.
+- GhostModeController.
+- FloatingControls.
+
+4.6. Database
+
+Contendrá:
+
+- MyDatabase.
+- FreeFormAppsEntity.
+- FreeFormAppsDao.
+- WindowProfileEntity.
+- WindowProfileDao.
+- DatabaseMigrations.
+
+4.7. Accessibility
+
+Contendrá:
+
+- KeepAliveService.
+- EdgeGestureController.
+- AccessibilityWindowObserver.
+- FullscreenDetector.
+- GestureConfiguration.
+
+4.8. Diagnostics
+
+Contendrá:
+
+- DiagnosticManager.
+- LocalLogRepository.
+- DiagnosticEntry.
+- DeviceStatus.
+- ShizukuDiagnostic.
+- AccessibilityDiagnostic.
+- OverlayDiagnostic.
+
+La organización puede adaptarse si el código original requiere otra estructura, pero debe mantenerse la separación de responsabilidades.
+
+---
+
+5. FASE 1 — RECONSTRUCCIÓN DE LA BASE DE SKINDOWS
+
+La primera fase establece la identidad, la arquitectura y los mecanismos fundamentales.
+
+5.1. Eliminación total de Xposed
+
+Eliminar:
+
+- "XposedBridgeAPI-89.jar".
+- "assets/xposed_init".
+- "com.sunshine.freeform.hook.*".
+- HookFramework.
+- HookSystemUI.
+- HookLauncher.
+- HookMyself.
+- HookTest.
+- HookShellUtils.
+- XLog, si es exclusivo de los hooks.
+- Dependencias relacionadas.
+- Reglas ProGuard relacionadas.
+- Metadatos del Manifest.
+- Comprobaciones Xposed de HomeFragment.
+- Comprobaciones Xposed de PermissionActivity.
+
+Buscar referencias residuales en todo el código.
+
+El proyecto debe poder compilar sin bibliotecas Xposed.
+
+5.2. Reimplementación de las operaciones de ventanas
+
+Revisar FreeformView y ControlService.
+
+El lanzamiento debe utilizar la capa Shizuku cuando sea necesario.
+
+Crear una interfaz de proveedor de ventanas que permita distinguir entre:
+
+- Lanzamiento nativo compatible.
+- Lanzamiento mediante Shizuku.
+- Alternativas disponibles.
+- Operación no compatible.
+
+No garantizar que "ActivityOptions.setLaunchBounds()" fuerce Freeform.
+
+Comprobar las capacidades reales del dispositivo.
+
+Revisar MTaskStackListener y las operaciones de movimiento entre displays.
+
+Investigar las diferencias entre Android 10, 11 y versiones posteriores.
+
+No utilizar APIs ocultas de forma indiscriminada.
+
+5.3. Rebranding completo
+
+Cambiar la identidad de la aplicación a Skindows.
+
+Actualizar:
+
+- "applicationId".
+- Nombre de aplicación.
+- Recursos.
+- Canales de notificación.
+- Acciones de Broadcast.
+- Etiquetas.
+- Textos de ayuda.
+- Mensajes de permisos.
+- Identificadores internos correspondientes.
+
+Acción principal:
+
+"com.skindows.freeform.start_freeform"
+
+No romper las referencias internas ni las migraciones de datos.
+
+5.4. Privacidad
+
+Eliminar completamente Tencent Bugly:
+
+"com.tencent.bugly:crashreport"
+
+Eliminar telemetría externa.
+
+No enviar logs ni información de uso a servidores externos.
+
+Todos los diagnósticos deben permanecer en el dispositivo.
+
+5.5. Sistema de diagnóstico
+
+Crear una pantalla de Diagnóstico y Logs.
+
+Debe mostrar:
+
+- Estado de Shizuku.
+- Estado de Sui cuando sea detectable.
+- Estado de ControlService.
+- Estado de AccessibilityService.
+- Estado de superposición.
+- Versión de Android.
+- API instalada.
+- Versión de Skindows.
+- Estado del sistema de ventanas.
+- Errores recientes.
+
+Incluir:
+
+- Copiar logs.
+- Limpiar logs.
+- Actualizar diagnóstico.
+- Mostrar errores de conexión.
+- Mostrar errores de creación de ventanas.
+
+Utilizar un buffer acotado.
+
+No guardar cantidades ilimitadas de logs.
+
+5.6. Compatibilidad Android
+
+Actualizar la configuración de Gradle y las bibliotecas.
+
+Objetivo de compatibilidad:
+
+- Android 10.
+- Android 11.
+- Android 12.
+- Android 13.
+- Android 14.
+- Android 15.
+- Android 16.
+
+Revisar:
+
+- compileSdk.
+- targetSdk.
+- minSdk.
+- Gradle Wrapper.
+- Android Gradle Plugin.
+- Kotlin.
+- Shizuku API 13.1.5.
+
+No actualizar versiones sin verificar su compatibilidad.
+
+Adaptar:
+
+- POST_NOTIFICATIONS.
+- Foreground Services.
+- "foregroundServiceType".
+- "android:exported".
+- Receptores dinámicos.
+- Restricciones de ejecución en segundo plano.
+
+Evaluar "specialUse" únicamente para servicios que cumplan los requisitos correspondientes.
+
+Revisar los flags:
+
+- "RECEIVER_EXPORTED".
+- "RECEIVER_NOT_EXPORTED".
+
+Aplicarlos según el origen esperado de los broadcasts.
+
+5.7. Nuevo asistente inicial
+
+Crear un Setup Wizard de tres pasos.
+
+Paso 1: Shizuku/Sui
+
+- Detectar disponibilidad.
+- Detectar conexión.
+- Solicitar autorización.
+- Comprobar ControlService.
+- Mostrar el resultado.
+
+Paso 2: Superposición
+
+- Comprobar permiso.
+- Explicar su finalidad.
+- Abrir configuración del sistema.
+- Comprobar el resultado.
+
+Paso 3: Servicio y notificaciones
+
+- Explicar el servicio.
+- Solicitar notificaciones cuando corresponda.
+- Comprobar estado.
+- Permitir continuar.
+
+La ventana FreeformStudyViewNew permanecerá disponible como práctica manual.
+
+5.8. Identidad visual inicial
+
+Diseñar una interfaz propia para Skindows.
+
+La pantalla principal debe permitir acceder a:
+
+- Aplicaciones.
+- Ventanas activas.
+- Ventanas minimizadas.
+- Perfiles.
+- Configuración.
+- Diagnóstico.
+
+No llenar la pantalla con opciones innecesarias.
+
+Mantener una interfaz moderna, clara y coherente.
+
+---
+
+6. FASE 2 — MOTOR DE VENTANAS Y EXPERIENCIA PRINCIPAL
+
+Esta fase debe convertir Skindows en un administrador avanzado de ventanas.
+
+6.1. Sistema de ventanas
+
+Recrear y mejorar FreeformView.
+
+Cada ventana debe tener un estado independiente.
+
+Modelo de referencia:
+
+- windowId.
+- packageName.
+- userId.
+- displayId.
+- taskId.
+- x.
+- y.
+- width.
+- height.
+- opacity.
+- orientation.
+- isMinimized.
+- isVisible.
+- isFocused.
+- isGhostMode.
+- createdAt.
+
+Los campos deben adaptarse a la implementación real.
+
+6.2. Movimiento y redimensionamiento
+
+Permitir:
+
+- Arrastrar ventanas.
+- Redimensionar.
+- Cambiar dimensiones.
+- Ajustar proporciones.
+- Recuperar posiciones.
+- Evitar que desaparezcan fuera de los límites de pantalla.
+
+Crear un calculador de límites que tenga en cuenta:
+
+- Resolución.
+- Densidad.
+- Rotación.
+- Barras del sistema.
+- Márgenes.
+- Dimensiones mínimas.
+- Dimensiones máximas.
+
+No asumir que los píxeles físicos equivalen a unidades dp.
+
+6.3. Burbuja flotante de minimización
+
+Implementar "toBackstage" y "fromBackstage".
+
+Al minimizar:
+
+1. Guardar el estado.
+2. Guardar dimensiones.
+3. Guardar posición.
+4. Conservar los recursos necesarios.
+5. Mostrar burbuja.
+6. Mostrar icono de aplicación.
+
+La burbuja debe ser circular y arrastrable.
+
+Al tocarla:
+
+- Restaurar la ventana.
+- Recuperar posición.
+- Recuperar dimensiones.
+- Recuperar configuración.
+
+Al arrastrarla hacia una zona inferior de cierre:
+
+- Mostrar zona de eliminación.
+- Detectar liberación.
+- Destruir la ventana.
+- Liberar VirtualDisplay cuando corresponda.
+- Liberar superficies.
+- Eliminar listeners.
+- Eliminar referencias.
+
+Diferenciar correctamente minimizar de cerrar.
+
+6.4. Centro de ventanas recientes
+
+Completar RecentActivity y RecentAdapter.
+
+Mostrar:
+
+- Ventanas activas.
+- Ventanas minimizadas.
+- Iconos.
+- Nombres.
+- Estados.
+
+Acciones individuales:
+
+- Traer al frente.
+- Minimizar.
+- Restaurar.
+- Pasar a pantalla completa.
+- Cerrar.
+
+Acciones globales:
+
+- Cerrar todas.
+- Minimizar todas.
+
+La información debe proceder del estado real de Skindows.
+
+No inventar ventanas ni mostrar tareas externas como si fueran ventanas administradas por la aplicación.
+
+6.5. Opacidad
+
+Implementar control de opacidad entre 30% y 100%.
+
+Actualizar realmente la apariencia de la ventana.
+
+Permitir guardar un valor predeterminado por aplicación.
+
+No alterar innecesariamente el contenido interno.
+
+6.6. Modo Fantasma
+
+Implementar Click-Through.
+
+Utilizar "FLAG_NOT_TOUCHABLE" cuando el tipo de ventana y las restricciones del sistema lo permitan.
+
+Permitir visualizar una ventana semitransparente mientras se interactúa con el contenido situado detrás.
+
+Crear un mecanismo de recuperación táctil:
+
+- Disparador flotante.
+- Control externo.
+- Notificación rápida cuando corresponda.
+
+No permitir que el usuario quede atrapado en un estado no táctil.
+
+Revisar las restricciones de seguridad de overlays de Android.
+
+6.7. Rotación
+
+Crear un control de orientación rápida:
+
+- Vertical.
+- Horizontal.
+
+Actualizar la configuración real de los componentes correspondientes.
+
+Revisar:
+
+- Display.
+- VirtualDisplay.
+- Dimensiones.
+- Aspect ratio.
+- Configuración de la aplicación.
+- Estado de ventana.
+
+No forzar cambios de orientación no permitidos.
+
+6.8. Foco de teclado
+
+Crear un control de foco.
+
+Permitir alternar temporalmente "FLAG_NOT_FOCUSABLE".
+
+Cuando el usuario necesite escribir:
+
+- Activar foco.
+- Permitir interacción con teclado.
+- Mantener el estado de ventana.
+
+Al desactivar:
+
+- Restaurar comportamiento anterior.
+
+Evitar cambios de flags que provoquen pérdida de la ventana.
+
+6.9. Administración de memoria y recursos
+
+Crear un sistema de seguimiento del consumo de recursos.
+
+Mostrar información disponible de:
+
+- Aplicaciones.
+- Procesos.
+- Ventanas.
+- VirtualDisplay.
+- Estado de servicios.
+
+No inventar estadísticas.
+
+No prometer limitar arbitrariamente la RAM de otras aplicaciones.
+
+Liberar recursos propios cuando se cierre una ventana.
+
+---
+
+7. FASE 3 — PERFILES Y AUTOMATIZACIÓN
+
+7.1. Perfiles por aplicación
+
+Ampliar MyDatabase de versión 5 a versión 6.
+
+Migración:
+
+"MyDatabase v5 → v6"
+
+Ampliar FreeFormAppsEntity.
+
+Identificar cada perfil mediante:
+
+- packageName.
+- userId.
+
+Guardar:
+
+- Relación de aspecto.
+- Tamaño inicial.
+- Ancho.
+- Alto.
+- DPI personalizado.
+- Opacidad.
+- Protección contra pantalla completa.
+- Orientación preferida.
+
+Relaciones de aspecto:
+
+- 16:9.
+- 9:16.
+- 1:1.
+- Libre.
+
+Cada aplicación puede tener un perfil diferente.
+
+Al iniciar una aplicación, aplicar automáticamente su perfil cuando sea compatible.
+
+No perder registros existentes.
+
+Implementar migración Room explícita.
+
+No utilizar "allowMainThreadQueries()".
+
+No utilizar migraciones destructivas como solución general.
+
+7.2. Configuración de DPI
+
+Permitir establecer un DPI personalizado para las ventanas cuando la arquitectura y las APIs disponibles lo permitan.
+
+Distinguir entre:
+
+- Densidad global del dispositivo.
+- Densidad de un VirtualDisplay.
+- Escalado visual de una ventana.
+
+No cambiar el DPI global del teléfono para simular DPI individual.
+
+Si no es posible aplicar una densidad independiente, informar al usuario y no modificar ajustes globales.
+
+7.3. Zona invisible de gestos
+
+Ampliar KeepAliveService y FloatingServiceHelper.
+
+Crear un área invisible en el borde de la pantalla.
+
+Configuración:
+
+- Izquierda.
+- Derecha.
+- Grosor.
+- Altura.
+- Sensibilidad.
+
+Gestos:
+
+Deslizamiento rápido hacia adentro:
+
+- Abrir barra de aplicaciones favoritas.
+
+Deslizamiento y mantenimiento:
+
+- Abrir última aplicación.
+- Abrir selector completo cuando no haya última aplicación disponible.
+
+Evitar interferir con la navegación del sistema.
+
+Permitir desactivar la zona.
+
+7.4. Accesibilidad
+
+Crear un AccessibilityService correctamente declarado.
+
+Detectar cambios de ventana mediante "onAccessibilityEvent".
+
+Identificar cambios de aplicación y situaciones de pantalla completa.
+
+Permitir ocultar temporalmente controles flotantes cuando el usuario entre en juegos o aplicaciones a pantalla completa.
+
+Al salir:
+
+- Restaurar controles.
+- Recuperar estado.
+- No cerrar ventanas.
+- No destruir VirtualDisplay por una simple ocultación.
+
+No recopilar contenido de pantalla ni información innecesaria.
+
+Explicar claramente los permisos de accesibilidad.
+
+7.5. Accesos directos
+
+Implementar ShortcutManager.
+
+Permitir crear accesos directos para aplicaciones instaladas.
+
+Al pulsarlos:
+
+- Iniciar Skindows.
+- Identificar la aplicación.
+- Recuperar el perfil.
+- Solicitar lanzamiento.
+- Aplicar dimensiones.
+- Abrir en el entorno de ventanas cuando sea posible.
+
+7.6. Apertura de enlaces
+
+Ampliar StartFreeformReceiver.
+
+Aceptar los extras necesarios para identificar:
+
+- Paquete.
+- URI.
+- Deeplink.
+- Acción.
+- Perfil de ventana.
+
+Crear una Activity opcional para "ACTION_VIEW".
+
+Permitir elegir:
+
+- Abrir normalmente.
+- Abrir en Skindows.
+
+No interceptar enlaces indiscriminadamente.
+
+Validar los Intent recibidos.
+
+No ejecutar URI arbitrarias ni comandos derivados de datos externos.
+
+---
+
+8. EXPERIENCIA DE USUARIO E INTERFAZ
+
+La interfaz debe estar diseñada como una aplicación moderna, no como una herramienta técnica desorganizada.
+
+Crear las pantallas necesarias:
+
+8.1. Inicio
+
+Mostrar:
+
+- Estado general de Skindows.
+- Estado de Shizuku.
+- Acceso a aplicaciones.
+- Acceso a ventanas.
+- Acceso a perfiles.
+- Diagnóstico.
+
+8.2. Aplicaciones
+
+Mostrar aplicaciones instaladas.
+
+Permitir:
+
+- Buscar.
+- Filtrar.
+- Ver icono.
+- Ver nombre.
+- Abrir en ventana.
+- Configurar perfil.
+- Añadir a favoritos.
+
+Distinguir aplicaciones de usuario y del sistema.
+
+No solicitar permisos innecesarios.
+
+8.3. Ventanas
+
+Mostrar ventanas activas y minimizadas.
+
+Permitir gestionar sus estados.
+
+8.4. Perfiles
+
+Mostrar configuraciones por aplicación.
+
+Permitir editar tamaño, orientación, opacidad, relación de aspecto y DPI cuando corresponda.
+
+8.5. Diagnóstico
+
+Mostrar estado real del sistema.
+
+8.6. Configuración
+
+Incluir:
+
+- Comportamiento de ventanas.
+- Burbuja.
+- Gestos.
+- Accesibilidad.
+- Notificaciones.
+- Inicio del servicio.
+- Privacidad.
+
+La interfaz debe adaptarse a diferentes tamaños de pantalla.
+
+---
+
+9. SEGURIDAD Y CICLO DE VIDA
+
+Este apartado es obligatorio.
+
+Skindows debe limpiar correctamente sus recursos.
+
+Al cerrar una ventana:
+
+- Eliminar listeners.
+- Liberar superficies.
+- Liberar VirtualDisplay.
+- Retirar overlays.
+- Limpiar referencias.
+- Actualizar el estado.
+
+Antes de actualizar o retirar una ventana de WindowManager:
+
+Comprobar "isAttachedToWindow".
+
+Manejar:
+
+- BadTokenException.
+- IllegalArgumentException.
+- RemoteException.
+- DeadObjectException.
+- Errores de permisos.
+- Desconexión Shizuku.
+- Rotación de pantalla.
+- Cambio de configuración.
+- Muerte de procesos.
+- Servicio detenido.
+- Aplicación desinstalada.
+
+No utilizar "GlobalScope".
+
+No utilizar operaciones bloqueantes en Main Thread.
+
+No utilizar "kotlin-android-extensions".
+
+No utilizar ".allowMainThreadQueries()".
+
+Utilizar null-safety estricto.
+
+No crear servicios eternos sin justificación.
+
+No dejar burbujas huérfanas.
+
+No dejar overlays después de cerrar el servicio.
+
+No mantener referencias a VirtualDisplay destruidos.
+
+---
+
+10. PERSISTENCIA Y ROOM
+
+Crear una capa de persistencia organizada.
+
+Separar:
+
+- Entidades.
+- DAO.
+- Database.
+- Repository.
+- Migraciones.
+
+Utilizar Coroutines y Flow.
+
+Persistir las configuraciones que deban sobrevivir a reinicios.
+
+No guardar estados temporales innecesarios.
+
+La base de datos debe conservar su integridad.
+
+Preparar migraciones futuras.
+
+---
+
+11. COMPATIBILIDAD ANDROID
+
+Objetivo de compatibilidad:
+
+Android 10 a Android 16.
+
+No afirmar que todas las funciones serán compatibles en todos los dispositivos.
+
+Implementar detección de capacidades.
+
+Crear "DeviceCapabilities".
+
+Debe detectar:
+
+- Compatibilidad Freeform.
+- Compatibilidad con superposición.
+- Disponibilidad de Shizuku.
+- Disponibilidad de VirtualDisplay.
+- Capacidades de lanzamiento.
+- Restricciones del fabricante.
+- Versión de Android.
+
+Distinguir entre:
+
+- Función disponible.
+- Función parcialmente disponible.
+- Función no disponible.
+
+La aplicación debe adaptarse a las capacidades reales.
+
+---
+
+12. PRUEBAS Y COMPROBACIÓN DE ERRORES
+
+Realizar pruebas durante todo el desarrollo.
+
+No esperar hasta el final para descubrir errores.
+
+Pruebas de compilación
+
+Comprobar:
+
+- Gradle.
+- Imports.
+- Dependencias.
+- Recursos.
+- Manifest.
+- Referencias.
+- Tipos.
+- Visibilidad.
+- Null-safety.
+
+Pruebas de Shizuku
+
+Comprobar:
+
+- Instalación.
+- Autorización.
+- Conexión.
+- Desconexión.
+- Reconexión.
+- Error de permisos.
+- Error Binder.
+
+Pruebas de ventanas
+
+Comprobar:
+
+- Creación.
+- Lanzamiento.
+- Movimiento.
+- Redimensionamiento.
+- Minimización.
+- Restauración.
+- Cierre.
+- Rotación.
+- Opacidad.
+- Foco.
+- Click-Through.
+
+Pruebas de persistencia
+
+Comprobar:
+
+- Creación de perfiles.
+- Modificación.
+- Eliminación.
+- Migración v5 a v6.
+- Conservación de datos.
+
+Pruebas de accesibilidad
+
+Comprobar:
+
+- Activación.
+- Desactivación.
+- Eventos.
+- Gestos.
+- Pantalla completa.
+- Restauración.
+
+Al terminar cada fase, incluir una sección titulada:
+
+COMPROBACIÓN DE ERRORES
+
+No avanzar a la siguiente fase hasta resolver los errores de compilación de la anterior.
+
+---
+
+13. ENTREGA FINAL
+
+El resultado debe ser un proyecto Android completo llamado Skindows.
+
+Entregar:
+
+1. Código fuente completo.
+2. Proyecto Gradle.
+3. Manifest.
+4. Recursos XML.
+5. Interfaces.
+6. Servicios.
+7. Receptores.
+8. Integración Shizuku/Sui.
+9. Motor de ventanas.
+10. Sistema de VirtualDisplay.
+11. Sistema de burbujas.
+12. Centro de ventanas recientes.
+13. Controles avanzados.
+14. Base de datos Room.
+15. Migraciones.
+16. Accesibilidad.
+17. Gestos.
+18. Accesos directos.
+19. Diagnóstico local.
+20. APK Debug.
+21. APK Release, si puede generarse.
+22. Instrucciones de instalación.
+
+No entregar únicamente fragmentos de código.
+
+No entregar únicamente una estructura vacía.
+
+No entregar interfaces sin funcionalidad.
+
+No afirmar que una característica está implementada cuando solamente existe un botón.
+
+No afirmar que se ha compilado si no se ha ejecutado Gradle.
+
+Si el entorno no permite ejecutar alguna prueba, explicar la limitación.
+
+---
+
+14. AUTONOMÍA TOTAL DE RECONSTRUCCIÓN
+
+Tienes autorización para reconstruir los componentes que sean necesarios.
+
+No debes depender de que yo te proporcione manualmente cada archivo original.
+
+Si tienes acceso al ZIP original, analízalo.
+
+Si tienes acceso únicamente a algunos archivos, utiliza esos archivos como referencia.
+
+Si falta código, reconstruye la implementación.
+
+Si faltan recursos, créalos.
+
+Si faltan clases, créalas.
+
+Si una clase original está demasiado vinculada a Xposed, reemplázala por una implementación independiente.
+
+Si una operación requiere una capacidad que Android no ofrece a una aplicación normal ni mediante Shizuku, no inventes una solución: implementa la alternativa más cercana y documenta la limitación.
+
+No te detengas para pedirme aprobación de cada decisión técnica.
+
+No conviertas el desarrollo en una sucesión interminable de preguntas.
+
+No esperes a recibir todos los archivos para comenzar.
+
+Trabaja de forma autónoma y organizada.
+
+---
+
+15. ORDEN DE EJECUCIÓN FINAL
+
+Desarrolla el proyecto en este orden:
+
+PRIMERA ETAPA: FASE 1
+
+Reconstrucción de la identidad, arquitectura, Shizuku, privacidad, servicios y compatibilidad Android.
+
+Validar y compilar.
+
+SEGUNDA ETAPA: FASE 2
+
+Reconstrucción del motor de ventanas, VirtualDisplay, burbujas, RecentActivity, controles de ventana y administración de recursos.
+
+Validar y compilar.
+
+TERCERA ETAPA: FASE 3
+
+Perfiles Room, migraciones, accesibilidad, gestos, automatización, accesos directos y apertura de enlaces.
+
+Validar y compilar.
+
+Puedes trabajar internamente de manera continua, sin solicitar autorización entre pequeñas modificaciones. Sin embargo, debes respetar el orden y corregir los errores de cada etapa antes de considerar completada la siguiente.
+
+INSTRUCCIÓN DEFINITIVA
+
+RECREA Mi-Freeform 2.5.18 COMO UNA APLICACIÓN NUEVA LLAMADA SKINDOWS.
+
+No quiero que simplemente edites el nombre del proyecto original.
+
+No quiero que elimines Xposed y dejes el resto incompleto.
+
+No quiero que reemplaces el motor de ventanas por overlays convencionales.
+
+No quiero una aplicación que solamente parezca funcionar.
+
+Quiero una reconstrucción técnica de su concepto, de sus mecanismos de ventanas y de su experiencia, utilizando una arquitectura independiente basada en Shizuku/Sui.
+
+Debes construir todas las partes necesarias, integrar los componentes y entregar el proyecto completo.
+
+TU OBJETIVO NO ES EXPLICAR CÓMO SE CONSTRUIRÍA SKINDOWS. TU OBJETIVO ES CONSTRUIR SKINDOWS.

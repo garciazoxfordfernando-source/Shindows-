@@ -1,0 +1,3822 @@
+
+
+### Script `aplicar_correcciones.py`
+
+```python
+import os
+import shutil
+import sys
+
+# Detecta automaticamente la raiz del proyecto
+ROOT = "."
+if not os.path.exists(os.path.join(ROOT, "app", "build.gradle")):
+    if os.path.exists(os.path.join("Mi-Freeform-2.5.18", "app", "build.gradle")):
+        ROOT = "Mi-Freeform-2.5.18"
+    else:
+        print("ERROR: Ejecuta este script dentro de la carpeta 'Mi-Freeform-2.5.18'.")
+        sys.exit(1)
+
+BACKUP_DIR = os.path.join(ROOT, ".backup_2.5.18")
+errors = []
+updated_files = set()
+
+
+def backup_file(rel_path):
+    src = os.path.join(ROOT, rel_path)
+    dst = os.path.join(BACKUP_DIR, rel_path)
+    if os.path.exists(src) and not os.path.exists(dst):
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copy2(src, dst)
+
+
+def write_file(rel_path, content):
+    full = os.path.join(ROOT, rel_path)
+    os.makedirs(os.path.dirname(full), exist_ok=True)
+    backup_file(rel_path)
+    with open(full, "w", encoding="utf-8", newline="\n") as f:
+        f.write(content.lstrip("\n"))
+    updated_files.add(rel_path)
+    print(f"[WRITE OK] {rel_path}")
+
+
+def replace_once(rel_path, old, new, label):
+    full = os.path.join(ROOT, rel_path)
+    if not os.path.exists(full):
+        errors.append(f"{rel_path} ({label}): archivo no encontrado")
+        return
+    with open(full, "r", encoding="utf-8") as f:
+        text = f.read()
+    old_clean = old.strip("\n")
+    new_clean = new.strip("\n")
+    if old_clean not in text:
+        if new_clean in text:
+            print(f"[SKIP - YA APLICADO] {rel_path} -> {label}")
+            return
+        errors.append(f"{rel_path} ({label}): no se encontro el bloque esperado")
+        return
+    backup_file(rel_path)
+    text = text.replace(old_clean, new_clean, 1)
+    with open(full, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    updated_files.add(rel_path)
+    print(f"[PATCH OK] {rel_path} -> {label}")
+
+
+# 1. app/build.gradle
+write_file("app/build.gradle", r"""
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+    id 'kotlin-kapt'
+    id 'stringfog'
+}
+
+android {
+    compileSdk 32
+
+    defaultConfig {
+        applicationId "com.sunshine.freeform"
+        minSdk 27
+        targetSdk 32
+        versionCode 2518
+        versionName "2.5.18"
+
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
+    }
+
+    signingConfigs {
+        release {
+            def keystorePath = System.getenv("KEYSTORE_PATH") ?: project.findProperty("RELEASE_STORE_FILE")
+            if (keystorePath != null && file(keystorePath).exists()) {
+                storeFile file(keystorePath)
+                storePassword System.getenv("KEYSTORE_PASSWORD") ?: project.findProperty("RELEASE_STORE_PASSWORD")
+                keyAlias System.getenv("KEY_ALIAS") ?: project.findProperty("RELEASE_KEY_ALIAS")
+                keyPassword System.getenv("KEY_PASSWORD") ?: project.findProperty("RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            zipAlignEnabled true
+            shrinkResources true
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (signingConfigs.release.storeFile != null) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    kotlinOptions {
+        jvmTarget = '1.8'
+    }
+    buildFeatures {
+        viewBinding true
+    }
+}
+
+configurations.all {
+    exclude group: 'androidx.appcompat', module: 'appcompat'
+}
+
+dependencies {
+    implementation 'androidx.core:core-ktx:1.8.0'
+    implementation 'androidx.appcompat:appcompat:1.5.0'
+    implementation 'com.google.android.material:material:1.7.0-alpha03'
+    implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
+    implementation 'androidx.navigation:navigation-fragment-ktx:2.3.5'
+    implementation 'androidx.navigation:navigation-ui-ktx:2.3.5'
+    testImplementation 'junit:junit:4.13.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.1.3'
+    androidTestImplementation 'androidx.test.espresso:espresso-core:3.4.0'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.5.1'
+    implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.5.1'
+
+    compileOnly files('libs/XposedBridgeAPI-89.jar')
+
+    implementation("dev.rikka.rikkax.appcompat:appcompat:1.5.0.1")
+    implementation("dev.rikka.rikkax.widget:borderview:1.1.0")
+    implementation("dev.rikka.rikkax.recyclerview:recyclerview-ktx:1.3.1")
+
+    def shizuku_version = '13.1.5'
+    implementation "dev.rikka.shizuku:api:$shizuku_version"
+    implementation "dev.rikka.shizuku:provider:$shizuku_version"
+
+    def room_version = "2.4.3"
+    implementation "androidx.room:room-runtime:$room_version"
+    kapt "androidx.room:room-compiler:$room_version"
+    implementation "androidx.room:room-ktx:$room_version"
+
+    def preference_version = "1.2.0"
+    implementation "androidx.preference:preference-ktx:$preference_version"
+    implementation 'dev.rikka.rikkax.preference:simplemenu-preference:1.0.3'
+
+    implementation 'io.github.biezhi:TinyPinyin:2.0.3.RELEASE'
+    implementation 'com.airbnb.android:lottie:5.2.0'
+    implementation 'com.github.bumptech.glide:glide:4.13.2'
+    implementation 'org.lsposed.hiddenapibypass:hiddenapibypass:4.3'
+    implementation 'com.tencent.bugly:crashreport:latest.release'
+    implementation 'com.github.megatronking.stringfog:xor:3.0.0'
+}
+
+stringfog {
+    implementation 'com.github.megatronking.stringfog.xor.StringFogImpl'
+    enable true
+    fogPackages = ['com.sunshine.freeform']
+}
+""")
+
+# 2. app/proguard-rules.pro
+write_file("app/proguard-rules.pro", r"""
+-keep class com.sunshine.freeform.bean.MotionEventBean {*;}
+-keep class com.sunshine.freeform.service.ControlService {*;}
+-keep class com.sunshine.freeform.hook.HookFramework {*;}
+-keep class com.sunshine.freeform.hook.HookMyself {*;}
+-keep class com.sunshine.freeform.hook.HookSystemUI {*;}
+-keep class com.sunshine.freeform.hook.utils.HookShellUtils {*;}
+-keep class com.sunshine.freeform.hook.**{*;}
+
+-keep class * implements android.os.IInterface {*;}
+
+-dontwarn com.tencent.bugly.**
+-keep public class com.tencent.bugly.**{*;}
+""")
+
+# 3. MiFreeform.kt
+write_file("app/src/main/java/com/sunshine/freeform/app/MiFreeform.kt", r"""
+package com.sunshine.freeform.app
+
+import android.app.Application
+import android.content.ComponentName
+import android.content.Context
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.IBinder
+import androidx.lifecycle.MutableLiveData
+import com.google.android.material.color.DynamicColors
+import com.sunshine.freeform.BuildConfig
+import com.sunshine.freeform.IControlService
+import com.sunshine.freeform.service.ControlService
+import com.tencent.bugly.crashreport.CrashReport
+import org.lsposed.hiddenapibypass.HiddenApiBypass
+import rikka.shizuku.Shizuku
+import rikka.sui.Sui
+
+class MiFreeform : Application() {
+    val isRunning = MutableLiveData(false)
+    private var controlService: IControlService? = null
+
+    private val onRequestPermissionResultListener =
+        Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+            if (requestCode == SUI_CODE && grantResult == PackageManager.PERMISSION_GRANTED) {
+                initShizuku()
+            }
+        }
+
+    private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
+        if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+            Shizuku.requestPermission(SUI_CODE)
+        } else {
+            initShizuku()
+        }
+    }
+
+    private val binderDeadListener = Shizuku.OnBinderDeadListener {
+        isRunning.postValue(false)
+        controlService = null
+    }
+
+    private val userServiceArgs =
+        Shizuku.UserServiceArgs(
+            ComponentName(
+                BuildConfig.APPLICATION_ID,
+                ControlService::class.java.name
+            )
+        )
+            .daemon(false)
+            .processNameSuffix("service")
+            .tag("control_service")
+            .debuggable(BuildConfig.DEBUG)
+            .version(BuildConfig.VERSION_CODE)
+
+    private val userServiceConnection = object : ServiceConnection {
+        override fun onServiceDisconnected(name: ComponentName?) {
+            isRunning.postValue(false)
+            controlService = null
+        }
+
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            if (service == null) {
+                isRunning.postValue(false)
+                controlService = null
+                return
+            }
+            controlService = IControlService.Stub.asInterface(service)
+            try {
+                isRunning.postValue(controlService?.init() == true)
+            } catch (e: Exception) {
+                addLog(TAG, "onServiceConnected", e)
+                isRunning.postValue(false)
+                controlService = null
+            }
+        }
+    }
+
+    companion object {
+        var me: MiFreeform? = null
+        private const val TAG = "MiFreeForm"
+        const val PACKAGE_NAME = "com.sunshine.freeform"
+        const val VERSION = 1
+        const val VERSION_PRIVACY = 1
+        const val APP_SETTINGS_NAME = "app_settings"
+        private const val SUI_CODE = 0
+        private const val MAX_LOG_LENGTH = 16 * 1024
+
+        private val log = StringBuilder()
+
+        @Synchronized
+        fun addLog(tag: String, functionName: String, e: Exception) {
+            if (log.length > MAX_LOG_LENGTH) {
+                log.delete(0, log.length - MAX_LOG_LENGTH / 2)
+            }
+            log.append("$tag,$functionName:${e.message}\n")
+        }
+
+        @Synchronized
+        fun getLogs(): String = log.toString()
+
+        init {
+            Sui.init(BuildConfig.APPLICATION_ID)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        me = this
+
+        DynamicColors.applyToActivitiesIfAvailable(this)
+
+        Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
+        Shizuku.addRequestPermissionResultListener(onRequestPermissionResultListener)
+        Shizuku.addBinderDeadListener(binderDeadListener)
+
+        val sp = getSharedPreferences(APP_SETTINGS_NAME, Context.MODE_PRIVATE)
+        if (sp.getInt("version_privacy", -1) >= VERSION_PRIVACY) {
+            CrashReport.initCrashReport(applicationContext)
+        }
+    }
+
+    override fun attachBaseContext(base: Context?) {
+        super.attachBaseContext(base)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            HiddenApiBypass.addHiddenApiExemptions("")
+        }
+    }
+
+    private fun bindShizukuService() {
+        try {
+            if (Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+                Shizuku.bindUserService(userServiceArgs, userServiceConnection)
+            }
+        } catch (e: Exception) {
+            addLog(TAG, "bindShizukuService", e)
+        }
+    }
+
+    fun initShizuku() {
+        if (controlService?.asBinder()?.pingBinder() == true) return
+        bindShizukuService()
+    }
+
+    fun initShizuku(callback: ShizukuBindCallback) {
+        initShizuku()
+    }
+
+    fun getControlService() = controlService
+
+    interface ShizukuBindCallback {
+        fun onBind()
+    }
+}
+""")
+
+# 4. StackSet.kt
+replace_once(
+    "app/src/main/java/com/sunshine/freeform/ui/freeform/StackSet.kt",
+    r"""
+    fun pop(): FreeformViewAbs {
+        return elementData.removeAt(elementData.size - 1)
+    }
+
+    fun peek(): FreeformViewAbs {
+        return elementData[elementData.size - 1]
+    }
+""",
+    r"""
+    fun pop(): FreeformViewAbs? {
+        return if (elementData.isNotEmpty()) elementData.removeAt(elementData.size - 1) else null
+    }
+
+    fun peek(): FreeformViewAbs? {
+        return elementData.lastOrNull()
+    }
+""",
+    "null-safe pop/peek"
+)
+
+# 5. FloatingServiceHelper.kt, ForegroundService.kt, KeepAliveService.kt
+write_file("app/src/main/java/com/sunshine/freeform/ui/floating/FloatingServiceHelper.kt", r"""
+package com.sunshine.freeform.ui.floating
+
+import android.annotation.SuppressLint
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.SharedPreferences
+import android.content.res.Configuration
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.view.*
+import android.widget.Toast
+import com.sunshine.freeform.R
+import com.sunshine.freeform.app.MiFreeform
+import com.sunshine.freeform.broadcast.StartFreeformReceiver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import rikka.shizuku.Shizuku
+import rikka.shizuku.ShizukuBinderWrapper
+import rikka.shizuku.SystemServiceHelper
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+class FloatingServiceHelper(
+    private val service: Service,
+    private val onCustomPreferenceChanged: ((String) -> Unit)? = null
+) : SharedPreferences.OnSharedPreferenceChangeListener,
+    View.OnTouchListener,
+    GestureDetector.OnGestureListener,
+    ChooseAppFloatingView.OnWindowRemoveCallback {
+
+    private val sp: SharedPreferences = service.getSharedPreferences(MiFreeform.APP_SETTINGS_NAME, Context.MODE_PRIVATE)
+    private val scope = MainScope()
+
+    private var isStarted = false
+    private var isShowingFloating = false
+    private var isShowingChooseApp = false
+    private var isReceiverRegistered = false
+    private var isListenerRegistered = false
+
+    private var windowManager: WindowManager? = null
+    private val windowLayoutParams = WindowManager.LayoutParams()
+
+    private lateinit var config: FloatingConfig
+
+    private var screenWidth: Int = 0
+    private var screenHeight: Int = 0
+    private var screenRotation: Int = 0
+    private var displayRotation = Surface.ROTATION_0
+
+    private var iWindowManager: IWindowManager? = null
+    private var rotationWatcher: IRotationWatcher? = null
+
+    private var gestureDetector: GestureDetector? = null
+    private var floatView: View? = null
+    private var chooseAppFloatingView: ChooseAppFloatingView? = null
+    private var touchMode = 0
+
+    private var displayManager: DisplayManager? = null
+    private val startFreeformReceiver = StartFreeformReceiver()
+
+    private val shizukuBinderListener = Shizuku.OnBinderReceivedListener {
+        initRotationWatcher()
+    }
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {}
+        override fun onDisplayRemoved(displayId: Int) {}
+        override fun onDisplayChanged(displayId: Int) {}
+    }
+
+    fun start() {
+        if (isStarted) return
+        isStarted = true
+
+        sp.registerOnSharedPreferenceChangeListener(this)
+        isListenerRegistered = true
+
+        registerExportedReceiver(startFreeformReceiver, IntentFilter("com.sunshine.freeform.start_freeform"))
+        isReceiverRegistered = true
+
+        rotationWatcher = object : IRotationWatcher.Stub() {
+            override fun onRotationChanged(rotation: Int) {
+                scope.launch(Dispatchers.Main) {
+                    displayRotation = rotation
+                    val tempScreenRotation = if (displayRotation == Surface.ROTATION_0 || displayRotation == Surface.ROTATION_180) {
+                        Configuration.ORIENTATION_PORTRAIT
+                    } else {
+                        Configuration.ORIENTATION_LANDSCAPE
+                    }
+
+                    if (tempScreenRotation != screenRotation) {
+                        screenRotation = tempScreenRotation
+
+                        if (screenRotation == Configuration.ORIENTATION_PORTRAIT) {
+                            screenHeight = max(service.resources.displayMetrics.widthPixels, service.resources.displayMetrics.heightPixels)
+                            screenWidth = min(service.resources.displayMetrics.widthPixels, service.resources.displayMetrics.heightPixels)
+                        } else {
+                            screenWidth = max(service.resources.displayMetrics.widthPixels, service.resources.displayMetrics.heightPixels)
+                            screenHeight = min(service.resources.displayMetrics.widthPixels, service.resources.displayMetrics.heightPixels)
+                        }
+
+                        removeFloating()
+                        initConfig()
+                        try {
+                            chooseAppFloatingView?.onScreenRotationChanged(screenRotation)
+                        } catch (_: Exception) {}
+                    }
+                }
+            }
+        }
+        Shizuku.addBinderReceivedListenerSticky(shizukuBinderListener)
+        initRotationWatcher()
+
+        displayManager = (service.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager).also {
+            it.registerDisplayListener(displayListener, null)
+        }
+
+        windowManager = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        gestureDetector = GestureDetector(service, this)
+
+        screenWidth = service.resources.displayMetrics.widthPixels
+        screenHeight = service.resources.displayMetrics.heightPixels
+        screenRotation = service.resources.configuration.orientation
+
+        initConfig()
+        chooseAppFloatingView = ChooseAppFloatingView(service, config.positionX, this)
+    }
+
+    fun stop() {
+        if (!isStarted) return
+        isStarted = false
+
+        try {
+            Shizuku.removeBinderReceivedListener(shizukuBinderListener)
+        } catch (_: Exception) {}
+        try {
+            displayManager?.unregisterDisplayListener(displayListener)
+        } catch (_: Exception) {}
+        if (isShowingFloating) removeFloating()
+        if (isListenerRegistered) {
+            sp.unregisterOnSharedPreferenceChangeListener(this)
+            isListenerRegistered = false
+        }
+        if (isReceiverRegistered) {
+            try {
+                service.unregisterReceiver(startFreeformReceiver)
+            } catch (_: Exception) {}
+            isReceiverRegistered = false
+        }
+        try {
+            rotationWatcher?.let { iWindowManager?.removeRotationWatcher(it) }
+        } catch (_: Exception) {}
+        chooseAppFloatingView?.destroy()
+        scope.cancel()
+    }
+
+    private fun registerExportedReceiver(receiver: BroadcastReceiver, filter: IntentFilter) {
+        if (Build.VERSION.SDK_INT >= 33) {
+            try {
+                val method = Context::class.java.getMethod(
+                    "registerReceiver",
+                    BroadcastReceiver::class.java,
+                    IntentFilter::class.java,
+                    Int::class.javaPrimitiveType
+                )
+                method.invoke(service, receiver, filter, 2)
+                return
+            } catch (_: Exception) {}
+        }
+        service.registerReceiver(receiver, filter)
+    }
+
+    private fun initRotationWatcher() {
+        if (iWindowManager != null) return
+        try {
+            if (!Shizuku.pingBinder()) return
+            val windowBinder = SystemServiceHelper.getSystemService("window") ?: return
+            iWindowManager = IWindowManager.Stub.asInterface(ShizukuBinderWrapper(windowBinder))
+            rotationWatcher?.let { iWindowManager?.watchRotation(it, Display.DEFAULT_DISPLAY) }
+        } catch (e: Exception) {
+            iWindowManager = null
+            MiFreeform.addLog(TAG, "initRotationWatcher", e)
+        }
+    }
+
+    private fun initConfig() {
+        config = getFloatingConfig()
+        if (getBooleanSp("show_floating", false) && !isShowingFloating && !isShowingChooseApp) {
+            showFloating()
+        }
+    }
+
+    override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences, key: String) {
+        when (key) {
+            "show_floating" -> {
+                if (getBooleanSp(key, false) && !isShowingFloating && !isShowingChooseApp) {
+                    initConfig()
+                } else {
+                    removeFloating()
+                }
+            }
+            "floating_position_x" -> {
+                removeFloating()
+                initConfig()
+                chooseAppFloatingView?.showPositionX = config.positionX
+            }
+            "to_show_floating" -> {
+                if (!isShowingChooseApp) {
+                    removeFloating()
+                    isShowingChooseApp = true
+                    chooseAppFloatingView?.showFloatingView()
+                }
+            }
+            "floating_alpha" -> {
+                config.alpha = getIntSp("floating_alpha", 10) / 10f
+                val view = floatView
+                if (isShowingFloating && view != null && view.isAttachedToWindow) {
+                    try {
+                        windowManager?.updateViewLayout(
+                            view,
+                            windowLayoutParams.apply { alpha = config.alpha }
+                        )
+                    } catch (_: Exception) {}
+                }
+            }
+            else -> onCustomPreferenceChanged?.invoke(key)
+        }
+    }
+
+    private fun getBooleanSp(key: String, default: Boolean): Boolean = sp.getBoolean(key, default)
+    private fun getIntSp(key: String, default: Int): Int = sp.getInt(key, default)
+    private fun setIntSp(key: String, value: Int) = sp.edit().putInt(key, value).apply()
+
+    private fun showFloating() {
+        val view = if (config.positionX == 1) {
+            LayoutInflater.from(service).inflate(R.layout.view_floating_button_right, null, false)
+        } else {
+            LayoutInflater.from(service).inflate(R.layout.view_floating_button_left, null, false)
+        }
+        floatView = view
+        view.findViewById<View>(R.id.root).setOnTouchListener(this)
+
+        val floatingButtonWidth = service.resources.getDimension(R.dimen.floating_button_width).toInt()
+        val floatingButtonHeight = service.resources.getDimension(R.dimen.floating_button_height).toInt()
+
+        if (Settings.canDrawOverlays(service)) {
+            try {
+                windowManager?.addView(view, windowLayoutParams.apply {
+                    x = (screenWidth - floatingButtonWidth) / 2 * config.positionX
+                    y = if (screenRotation == Configuration.ORIENTATION_PORTRAIT) config.positionPortraitY else config.positionLandscapeY
+                    width = floatingButtonWidth
+                    height = floatingButtonHeight
+                    type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                    format = PixelFormat.TRANSLUCENT
+                    flags = flags or
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                    windowAnimations = android.R.style.Animation_Dialog
+                    alpha = config.alpha
+                })
+                isShowingFloating = true
+            } catch (_: Exception) {
+                isShowingFloating = false
+            }
+        } else {
+            try {
+                Toast.makeText(service, service.getString(R.string.request_overlay_permission), Toast.LENGTH_LONG).show()
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:${service.packageName}")
+                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                service.startActivity(intent)
+            } catch (_: Exception) {
+                Toast.makeText(service, service.getString(R.string.request_overlay_permission_fail), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun removeFloating() {
+        val view = floatView
+        if (view != null && view.isAttachedToWindow) {
+            try {
+                windowManager?.removeViewImmediate(view)
+            } catch (_: Exception) {}
+        }
+        isShowingFloating = false
+    }
+
+    private fun getFloatingConfig(): FloatingConfig {
+        return FloatingConfig(
+            getIntSp("floating_position_x", -1),
+            getIntSp("floating_position_portrait_y", 0),
+            getIntSp("floating_position_landscape_y", 0),
+            getIntSp("floating_alpha", 10) / 10f
+        )
+    }
+
+    private fun handleMove(dy: Float) {
+        if (screenRotation == Configuration.ORIENTATION_PORTRAIT) {
+            config.positionPortraitY = max(screenHeight / -2, min(screenHeight / 2, config.positionPortraitY + dy.roundToInt()))
+        } else {
+            config.positionLandscapeY = max(screenHeight / -2, min(screenHeight / 2, config.positionLandscapeY + dy.roundToInt()))
+        }
+
+        val view = floatView
+        if (view != null && view.isAttachedToWindow) {
+            try {
+                windowManager?.updateViewLayout(
+                    view,
+                    windowLayoutParams.apply {
+                        y = max(screenHeight / -2, min(screenHeight / 2, y + dy.roundToInt()))
+                    }
+                )
+            } catch (_: Exception) {}
+        }
+    }
+
+    private var lastY = -1f
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouch(v: View, event: MotionEvent): Boolean {
+        gestureDetector?.onTouchEvent(event)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> lastY = event.rawY
+            MotionEvent.ACTION_MOVE -> {
+                if (touchMode == SCROLL) {
+                    val dy = event.rawY - lastY
+                    handleMove(dy)
+                    lastY = event.rawY
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (touchMode == SCROLL) {
+                    if (screenRotation == Configuration.ORIENTATION_PORTRAIT) {
+                        setIntSp("floating_position_portrait_y", config.positionPortraitY)
+                    } else {
+                        setIntSp("floating_position_landscape_y", config.positionLandscapeY)
+                    }
+                }
+                touchMode = 0
+            }
+        }
+        return true
+    }
+
+    override fun onDown(e: MotionEvent): Boolean = false
+    override fun onShowPress(e: MotionEvent) {}
+
+    override fun onSingleTapUp(e: MotionEvent): Boolean {
+        chooseAppFloatingView?.showFloatingView()
+        removeFloating()
+        isShowingChooseApp = true
+        return false
+    }
+
+    override fun onScroll(e1: MotionEvent, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
+        touchMode = SCROLL
+        return false
+    }
+
+    override fun onLongPress(e: MotionEvent) {}
+    override fun onFling(e1: MotionEvent, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean = false
+
+    override fun onChooseAppWindowRemove() {
+        isShowingChooseApp = false
+        if (getBooleanSp("show_floating", false) && !isShowingFloating) {
+            showFloating()
+        }
+    }
+
+    data class FloatingConfig(
+        var positionX: Int,
+        var positionPortraitY: Int,
+        var positionLandscapeY: Int,
+        var alpha: Float
+    )
+
+    companion object {
+        private const val TAG = "FloatingServiceHelper"
+        private const val SCROLL = 1
+    }
+}
+""")
+
+write_file("app/src/main/java/com/sunshine/freeform/service/ForegroundService.kt", r"""
+package com.sunshine.freeform.service
+
+import android.app.*
+import android.content.Context
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.os.IBinder
+import com.sunshine.freeform.R
+import com.sunshine.freeform.app.MiFreeform
+import com.sunshine.freeform.ui.floating.FloatingActivity
+import com.sunshine.freeform.ui.floating.FloatingServiceHelper
+
+class ForegroundService : Service() {
+
+    private var helper: FloatingServiceHelper? = null
+
+    override fun onBind(intent: Intent): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        val sp = getSharedPreferences(MiFreeform.APP_SETTINGS_NAME, Context.MODE_PRIVATE)
+        if (sp.getInt("service_type", KeepAliveService.SERVICE_TYPE) == SERVICE_TYPE) {
+            helper = FloatingServiceHelper(this).also { it.start() }
+        } else {
+            stopSelf()
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val notificationIntent = Intent(this, FloatingActivity::class.java)
+        val pendingIntent = PendingIntent.getActivity(this, 0, notificationIntent, PendingIntent.FLAG_IMMUTABLE)
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            getString(R.string.foreground_notification_name),
+            NotificationManager.IMPORTANCE_LOW
+        )
+        notificationManager.createNotificationChannel(channel)
+
+        val notification = Notification.Builder(this.applicationContext, CHANNEL_ID)
+            .setContentIntent(pendingIntent)
+            .setLargeIcon(BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher))
+            .setContentTitle(getString(R.string.foreground_notification_title))
+            .setContentText(getString(R.string.foreground_notification_text))
+            .setSmallIcon(R.drawable.tile_icon)
+            .setWhen(System.currentTimeMillis())
+            .build()
+        notification.flags = Notification.FLAG_ONGOING_EVENT or Notification.FLAG_NO_CLEAR
+
+        startForeground(3, notification)
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        helper?.stop()
+        helper = null
+    }
+
+    companion object {
+        private const val CHANNEL_ID = "CHANNEL_ID_SUNSHINE_FREEFORM_FOREGROUND"
+        const val SERVICE_TYPE = 1
+    }
+}
+""")
+
+write_file("app/src/main/java/com/sunshine/freeform/service/KeepAliveService.kt", r"""
+package com.sunshine.freeform.service
+
+import android.accessibilityservice.AccessibilityService
+import android.content.Context
+import android.content.Intent
+import android.view.accessibility.AccessibilityEvent
+import com.sunshine.freeform.app.MiFreeform
+import com.sunshine.freeform.ui.floating.FloatingServiceHelper
+
+class KeepAliveService : AccessibilityService() {
+
+    private var helper: FloatingServiceHelper? = null
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        val sp = getSharedPreferences(MiFreeform.APP_SETTINGS_NAME, Context.MODE_PRIVATE)
+        if (sp.getInt("service_type", SERVICE_TYPE) != SERVICE_TYPE) {
+            sp.edit().putInt("service_type", SERVICE_TYPE).apply()
+        }
+        stopService(Intent(this, ForegroundService::class.java))
+
+        helper = FloatingServiceHelper(this) { key ->
+            if (key == "service_type" && sp.getInt("service_type", SERVICE_TYPE) == SERVICE_TYPE) {
+                stopService(Intent(this, ForegroundService::class.java))
+            }
+        }.also { it.start() }
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent) {}
+    override fun onInterrupt() {}
+
+    override fun onDestroy() {
+        super.onDestroy()
+        helper?.stop()
+        helper = null
+    }
+
+    companion object {
+        const val SERVICE_TYPE = 0
+    }
+}
+""")
+
+# 6. QuickStartTileService.kt
+replace_once(
+    "app/src/main/java/com/sunshine/freeform/service/QuickStartTileService.kt",
+    r"""
+        if (Build.VERSION.SDK_INT >= 31) {
+            MiFreeform.me?.getControlService()?.execShell("cmd statusbar collapse", false)
+        } else {
+""",
+    r"""
+        if (Build.VERSION.SDK_INT >= 31) {
+            try {
+                MiFreeform.me?.getControlService()?.execShell("cmd statusbar collapse", false)
+            } catch (_: Exception) {}
+        } else {
+""",
+    "try/catch execShell"
+)
+
+# 7. NotificationService & NotificationIntentService
+write_file("app/src/main/java/com/sunshine/freeform/service/notification/NotificationService.kt", r"""
+package com.sunshine.freeform.service.notification
+
+import android.annotation.SuppressLint
+import android.app.*
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.graphics.drawable.Icon
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import com.sunshine.freeform.R
+import com.sunshine.freeform.app.MiFreeform
+import com.sunshine.freeform.systemapi.UserHandle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+class NotificationService : NotificationListenerService(),
+    SharedPreferences.OnSharedPreferenceChangeListener {
+
+    private val scope = MainScope()
+    private lateinit var notificationManager: NotificationManager
+    private lateinit var sp: SharedPreferences
+    private lateinit var viewModel: NotificationViewModel
+
+    @Volatile
+    private var notificationAppsPackageName: Set<String> = emptySet()
+
+    @Volatile
+    private var enable = false
+    private var isRegistered = false
+    private var lastNotificationTime = 0L
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        sp = application.getSharedPreferences(MiFreeform.APP_SETTINGS_NAME, Context.MODE_PRIVATE)
+        viewModel = NotificationViewModel(this)
+        enable = sp.getBoolean("notify_freeform", false)
+        getNotificationApps()
+
+        sp.registerOnSharedPreferenceChangeListener(this)
+        isRegistered = true
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        if (isRegistered) {
+            sp.unregisterOnSharedPreferenceChangeListener(this)
+            isRegistered = false
+        }
+        scope.cancel()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (isRegistered) {
+            sp.unregisterOnSharedPreferenceChangeListener(this)
+            isRegistered = false
+        }
+        scope.cancel()
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        if (!enable || sbn == null || sbn.packageName == packageName) return
+
+        val allowedPackages = notificationAppsPackageName
+        if (allowedPackages.isNotEmpty() && allowedPackages.contains(sbn.packageName)) {
+            if (!sbn.isClearable) return
+            if (sbn.postTime == lastNotificationTime) return
+            freeformNotification(sbn)
+            try {
+                cancelNotification(sbn.key)
+            } catch (_: Exception) {}
+            lastNotificationTime = sbn.postTime
+        }
+    }
+
+    override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences, key: String) {
+        when (key) {
+            "notify_freeform" -> enable = sp.getBoolean("notify_freeform", false)
+            "notify_freeform_changed" -> getNotificationApps()
+        }
+    }
+
+    private fun getNotificationApps() {
+        scope.launch(Dispatchers.IO) {
+            val list = viewModel.getAllNotificationApps().first().orEmpty()
+            notificationAppsPackageName = list.map { it.packageName }.toSet()
+        }
+    }
+
+    @SuppressLint("UseCompatLoadingForDrawables", "UnspecifiedImmutableFlag")
+    private fun freeformNotification(sbn: StatusBarNotification) {
+        val notif = sbn.notification ?: return
+        val extras = notif.extras
+        val title = extras?.getCharSequence(Notification.EXTRA_TITLE)
+        val text = extras?.getCharSequence(Notification.EXTRA_TEXT)
+        val smallIcon: Icon = notif.smallIcon ?: Icon.createWithResource(this, R.drawable.tile_icon)
+        val largeIcon: Icon? = try {
+            notif.getLargeIcon()
+        } catch (_: Exception) {
+            null
+        }
+
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            getString(R.string.freeform_channel_id),
+            NotificationManager.IMPORTANCE_HIGH
+        )
+        notificationManager.createNotificationChannel(channel)
+
+        val intent = Intent(this, NotificationIntentService::class.java).apply {
+            putExtra("packageName", sbn.packageName)
+            putExtra("userId", UserHandle.getUserId(sbn.user))
+        }
+        val pendingIntent = PendingIntent.getService(
+            this,
+            0,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val freeFormButton = Notification.Action.Builder(smallIcon, getString(R.string.open_by_freeform), pendingIntent).build()
+
+        val notificationBuilder = Notification.Builder(this, CHANNEL_ID)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setWhen(System.currentTimeMillis())
+            .setSmallIcon(smallIcon)
+            .setAutoCancel(true)
+            .setContentIntent(notif.contentIntent)
+            .addAction(freeFormButton)
+        if (largeIcon != null) notificationBuilder.setLargeIcon(largeIcon)
+        val notification = notificationBuilder.build()
+        notification.flags = Notification.FLAG_AUTO_CANCEL
+        notificationManager.notify(2, notification)
+    }
+
+    companion object {
+        const val CHANNEL_ID = "CHANNEL_ID_SUNSHINE_FREEFORM_NOTIFICATION"
+    }
+}
+""")
+
+write_file("app/src/main/java/com/sunshine/freeform/service/notification/NotificationIntentService.kt", r"""
+package com.sunshine.freeform.service.notification
+
+import android.annotation.SuppressLint
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.LauncherApps
+import android.os.Build
+import android.os.IBinder
+import android.os.UserManager
+import com.sunshine.freeform.app.MiFreeform
+import com.sunshine.freeform.systemapi.UserHandle
+import com.sunshine.freeform.ui.freeform.FreeformConfig
+import com.sunshine.freeform.ui.freeform.FreeformHelper
+import com.sunshine.freeform.ui.freeform.FreeformView
+import java.lang.reflect.Method
+
+class NotificationIntentService : Service() {
+
+    override fun onBind(intent: Intent): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val targetPackage = intent?.getStringExtra("packageName")
+        val targetUserId = intent?.getIntExtra("userId", 0) ?: 0
+        if (targetPackage.isNullOrBlank()) {
+            stopSelf()
+        } else {
+            startFreeForm(targetPackage, targetUserId)
+        }
+        return START_NOT_STICKY
+    }
+
+    @SuppressLint("WrongConstant")
+    private fun startFreeForm(targetPackage: String, targetUserId: Int) {
+        collapseStatusBar()
+        val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        notificationManager.cancel(2)
+
+        var activityName = ""
+        try {
+            val userManager = getSystemService(Context.USER_SERVICE) as UserManager
+            val launcherApps = getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
+            val targetHandle = userManager.userProfiles.firstOrNull { UserHandle.getUserId(it) == targetUserId }
+            if (targetHandle != null) {
+                activityName = launcherApps.getActivityList(targetPackage, targetHandle).firstOrNull()?.name ?: ""
+            }
+        } catch (_: Exception) {}
+
+        if (activityName.isBlank()) {
+            val launcherIntent = Intent(Intent.ACTION_MAIN, null).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+                setPackage(targetPackage)
+            }
+            activityName = packageManager.queryIntentActivities(launcherIntent, 0)
+                .firstOrNull()?.activityInfo?.name ?: ""
+        }
+
+        if (activityName.isNotBlank()) {
+            FreeformView(
+                FreeformConfig(
+                    packageName = targetPackage,
+                    activityName = activityName,
+                    userId = targetUserId,
+                    maxHeight = FreeformHelper.getDefaultHeight(this)
+                ),
+                this
+            )
+        }
+        stopSelf()
+    }
+
+    @SuppressLint("WrongConstant")
+    private fun collapseStatusBar() {
+        if (Build.VERSION.SDK_INT >= 31) {
+            try {
+                MiFreeform.me?.getControlService()?.execShell("cmd statusbar collapse", false)
+            } catch (_: Exception) {}
+        } else {
+            val service = getSystemService("statusbar") ?: return
+            try {
+                val clazz = Class.forName("android.app.StatusBarManager")
+                val collapse: Method? = clazz.getMethod("collapsePanels")
+                collapse?.isAccessible = true
+                collapse?.invoke(service)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
+}
+""")
+
+# 8. ServiceManager.kt & ControlService.kt
+write_file("app/src/main/java/com/sunshine/freeform/systemapi/ServiceManager.kt", r"""
+package com.sunshine.freeform.systemapi
+
+import android.annotation.SuppressLint
+import android.app.IActivityManager
+import android.app.IActivityTaskManager
+import android.os.IBinder
+import android.os.IInterface
+import java.lang.reflect.Method
+
+@SuppressLint("DiscouragedPrivateApi", "PrivateApi")
+class ServiceManager {
+    private var inputManager: InputManager? = null
+    private var windowManager: WindowManager? = null
+    private var activityManager: IActivityManager? = null
+    private var activityTaskManager: IActivityTaskManager? = null
+
+    private val getServiceMethod: Method? = try {
+        Class.forName("android.os.ServiceManager").getDeclaredMethod("getService", String::class.java)
+    } catch (e: Exception) {
+        e.printStackTrace()
+        null
+    }
+
+    private fun getService(service: String, type: String): IInterface? {
+        return try {
+            val binder = getServiceMethod?.invoke(null, service) as? IBinder ?: return null
+            val asInterfaceMethod = Class.forName("$type\$Stub").getMethod(
+                "asInterface",
+                IBinder::class.java
+            )
+            asInterfaceMethod.invoke(null, binder) as? IInterface
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    fun getInputManager(): InputManager? {
+        if (inputManager == null) {
+            val inputManagerServer = getService("input", "android.hardware.input.IInputManager")
+            if (inputManagerServer != null) inputManager = InputManager(inputManagerServer)
+        }
+        return inputManager
+    }
+
+    fun getWindowManager(): WindowManager? {
+        if (windowManager == null) {
+            val wm = getService("window", "android.view.IWindowManager")
+            if (wm != null) windowManager = WindowManager(wm)
+        }
+        return windowManager
+    }
+
+    fun getActivityManager(): IActivityManager? {
+        if (activityManager == null) {
+            activityManager = getService("activity", "android.app.IActivityManager") as? IActivityManager
+        }
+        return activityManager
+    }
+
+    fun getActivityTaskManager(): IActivityTaskManager? {
+        if (activityTaskManager == null) {
+            activityTaskManager = getService("activity_task", "android.app.IActivityTaskManager") as? IActivityTaskManager
+        }
+        return activityTaskManager
+    }
+}
+""")
+
+write_file("app/src/main/java/com/sunshine/freeform/service/ControlService.kt", r"""
+package com.sunshine.freeform.service
+
+import android.annotation.SuppressLint
+import android.app.IActivityManager
+import android.app.IActivityTaskManager
+import android.os.Build
+import android.os.SystemClock
+import android.view.Display
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import com.sunshine.freeform.IControlService
+import com.sunshine.freeform.bean.MotionEventBean
+import com.sunshine.freeform.systemapi.InputManager
+import com.sunshine.freeform.systemapi.ServiceManager
+import com.sunshine.freeform.utils.ShellUtils
+
+class ControlService : IControlService.Stub() {
+    private var inputManager: InputManager? = null
+    private var activityManager: IActivityManager? = null
+    private var activityTaskManager: IActivityTaskManager? = null
+
+    @SuppressLint("PrivateApi")
+    override fun init(): Boolean {
+        val serviceManager = ServiceManager()
+        inputManager = serviceManager.getInputManager()
+        activityManager = serviceManager.getActivityManager()
+        activityTaskManager = serviceManager.getActivityTaskManager()
+        return inputManager != null
+    }
+
+    override fun execShell(command: String, useRoot: Boolean): Boolean {
+        return ShellUtils.execCommand(command, useRoot).result == 0
+    }
+
+    override fun touch(motionEventBean: MotionEventBean) {
+        val im = inputManager ?: return
+        val count = motionEventBean.xArray.size
+        val pointerProperties: Array<MotionEvent.PointerProperties?> = arrayOfNulls(count)
+        val pointerCoords: Array<MotionEvent.PointerCoords?> = arrayOfNulls(count)
+        for (i in 0 until count) {
+            pointerProperties[i] = MotionEvent.PointerProperties().apply {
+                id = i
+                toolType = MotionEvent.TOOL_TYPE_FINGER
+            }
+            pointerCoords[i] = MotionEvent.PointerCoords().apply {
+                orientation = 0f
+                pressure = 1f
+                size = 1f
+                x = motionEventBean.xArray[i]
+                y = motionEventBean.yArray[i]
+            }
+        }
+
+        val motionEvent = MotionEvent.obtain(
+            SystemClock.uptimeMillis(),
+            SystemClock.uptimeMillis(),
+            motionEventBean.action,
+            count,
+            pointerProperties,
+            pointerCoords,
+            0,
+            0,
+            1.0f,
+            1.0f,
+            -1,
+            0,
+            InputDevice.SOURCE_TOUCHSCREEN,
+            0
+        )
+
+        im.injectInputEvent(motionEvent, motionEventBean.displayId)
+        motionEvent.recycle()
+    }
+
+    override fun moveStack(displayId: Int): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                val tasks = activityManager?.getTasks(50).orEmpty()
+                for (task in tasks) {
+                    val taskDisplayId = try {
+                        task::class.java.getField("displayId").getInt(task)
+                    } catch (_: Exception) {
+                        -1
+                    }
+                    if (taskDisplayId == displayId) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            activityTaskManager?.moveRootTaskToDisplay(task.taskId, Display.DEFAULT_DISPLAY)
+                            return true
+                        } else {
+                            val stackId = try {
+                                task::class.java.getField("stackId").getInt(task)
+                            } catch (_: Exception) {
+                                task.taskId
+                            }
+                            activityTaskManager?.moveStackToDisplay(stackId, Display.DEFAULT_DISPLAY)
+                            return true
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+
+        return try {
+            val output = ShellUtils.execCommand(
+                "am stack list | grep displayId=$displayId",
+                false
+            ).successMsg.orEmpty()
+            val stackId = output.trim().split("\\s+".toRegex()).getOrNull(1)?.replace("id=", "") ?: return false
+            ShellUtils.execCommand("am display move-stack $stackId 0", false).result == 0
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    override fun pressBack(displayId: Int) {
+        val im = inputManager ?: return
+        val down = KeyEvent(
+            SystemClock.uptimeMillis(),
+            SystemClock.uptimeMillis(),
+            KeyEvent.ACTION_DOWN,
+            KeyEvent.KEYCODE_BACK,
+            0
+        )
+        val up = KeyEvent(
+            SystemClock.uptimeMillis(),
+            SystemClock.uptimeMillis(),
+            KeyEvent.ACTION_UP,
+            KeyEvent.KEYCODE_BACK,
+            0
+        )
+
+        try {
+            KeyEvent::class.java.getMethod("setSource", Int::class.javaPrimitiveType)
+                .invoke(down, InputDevice.SOURCE_KEYBOARD)
+            im.injectInputEvent(down, displayId)
+
+            KeyEvent::class.java.getMethod("setSource", Int::class.javaPrimitiveType)
+                .invoke(up, InputDevice.SOURCE_KEYBOARD)
+            im.injectInputEvent(up, displayId)
+        } catch (_: Exception) {}
+    }
+}
+""")
+
+# 9. FreeformConfig, StartFreeformReceiver, ScreenListener
+replace_once(
+    "app/src/main/java/com/sunshine/freeform/ui/freeform/FreeformConfig.kt",
+    r"""
+    //自由比例缩放
+    var autoScale: Boolean = false
+) {
+""",
+    r"""
+    //自由比例缩放
+    var autoScale: Boolean = false,
+    var extras: String? = null
+) {
+""",
+    "extras field"
+)
+
+write_file("app/src/main/java/com/sunshine/freeform/broadcast/StartFreeformReceiver.kt", r"""
+package com.sunshine.freeform.broadcast
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import com.sunshine.freeform.ui.freeform.FreeformConfig
+import com.sunshine.freeform.ui.freeform.FreeformView
+
+class StartFreeformReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val packageName = intent.getStringExtra("packageName")
+        val activityName = intent.getStringExtra("activityName")
+        val userId = intent.getIntExtra("userId", 0)
+        val extras = intent.getStringExtra("extras")
+
+        if (!packageName.isNullOrBlank() && !activityName.isNullOrBlank()) {
+            FreeformView(
+                FreeformConfig(
+                    useCustomConfig = false,
+                    packageName = packageName,
+                    activityName = activityName,
+                    userId = userId,
+                    extras = extras
+                ),
+                context
+            )
+        }
+    }
+}
+""")
+
+write_file("app/src/main/java/com/sunshine/freeform/ui/freeform/ScreenListener.kt", r"""
+package com.sunshine.freeform.ui.freeform
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+
+class ScreenListener(private val mContext: Context) {
+    private val mScreenReceiver = ScreenBroadcastReceiver()
+    private var mScreenStateListener: ScreenStateListener? = null
+    private var isRegistered = false
+
+    private inner class ScreenBroadcastReceiver : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_SCREEN_ON -> mScreenStateListener?.onScreenOn()
+                Intent.ACTION_SCREEN_OFF -> mScreenStateListener?.onScreenOff()
+                Intent.ACTION_USER_PRESENT -> mScreenStateListener?.onUserPresent()
+            }
+        }
+    }
+
+    fun begin(listener: ScreenStateListener?) {
+        mScreenStateListener = listener
+        registerListener()
+    }
+
+    fun unregisterListener() {
+        if (!isRegistered) return
+        try {
+            mContext.unregisterReceiver(mScreenReceiver)
+        } catch (_: Exception) {}
+        isRegistered = false
+    }
+
+    private fun registerListener() {
+        if (isRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        mContext.registerReceiver(mScreenReceiver, filter)
+        isRegistered = true
+    }
+
+    interface ScreenStateListener {
+        fun onScreenOn()
+        fun onScreenOff()
+        fun onUserPresent()
+    }
+}
+""")
+
+# 10. FreeformView.kt (parches precisos)
+fv = "app/src/main/java/com/sunshine/freeform/ui/freeform/FreeformView.kt"
+
+replace_once(fv, r"""
+    private val iRotationWatcher = object : IRotationWatcher.Stub() {
+        override fun onRotationChanged(rotation: Int) {
+            if (rotation != screenRotation) {
+                screenRotation = rotation
+                scope.launch(Dispatchers.Main) {
+                    onScreenOrientationChanged()
+                }
+            }
+        }
+    }
+""", r"""
+    private val iRotationWatcher = object : IRotationWatcher.Stub() {
+        override fun onRotationChanged(rotation: Int) {
+            if (rotation != screenRotation) {
+                screenRotation = rotation
+                scope.launch(Dispatchers.Main) {
+                    if (!isDestroy) onScreenOrientationChanged()
+                }
+            }
+        }
+    }
+""", "iRotationWatcher guard")
+
+replace_once(fv, r"""
+        override fun onSingleTapUp(e: MotionEvent): Boolean {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                MiFreeform.me?.getControlService()?.pressBack(virtualDisplay.display.displayId)
+            } else {
+                pressBackPreQ()
+            }
+
+            return true
+        }
+""", r"""
+        override fun onSingleTapUp(e: MotionEvent): Boolean {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                try {
+                    if (::virtualDisplay.isInitialized) {
+                        MiFreeform.me?.getControlService()?.pressBack(virtualDisplay.display.displayId)
+                    }
+                } catch (_: Exception) {}
+            } else {
+                pressBackPreQ()
+            }
+
+            return true
+        }
+""", "rightGestureDetector safety")
+
+replace_once(fv, r"""
+    private fun initSystemService() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            setDisplayIdMethod = MotionEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType)
+        }
+        try {
+            activityTaskManager = IActivityTaskManager.Stub.asInterface(ShizukuBinderWrapper(SystemServiceHelper.getSystemService("activity_task")))
+            //目前仅支持Android Q及以上版本
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                activityTaskManager?.registerTaskStackListener(taskStackListener)
+            }
+            activityManager = IActivityManager.Stub.asInterface(ShizukuBinderWrapper(SystemServiceHelper.getSystemService("activity")))
+        }catch (e: Exception) {}
+        try {
+            inputManager = IInputManager.Stub.asInterface(ShizukuBinderWrapper(SystemServiceHelper.getSystemService("input")))
+        }catch (e: Exception) {}
+        try {
+            iWindowManager = IWindowManager.Stub.asInterface(ShizukuBinderWrapper(SystemServiceHelper.getSystemService("window")))
+        } catch (e: Exception) {}
+    }
+""", r"""
+    private fun initSystemService() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                setDisplayIdMethod = MotionEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType)
+            } catch (_: Exception) {}
+        }
+        try {
+            SystemServiceHelper.getSystemService("activity_task")?.let {
+                activityTaskManager = IActivityTaskManager.Stub.asInterface(ShizukuBinderWrapper(it))
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    activityTaskManager?.registerTaskStackListener(taskStackListener)
+                }
+            }
+            SystemServiceHelper.getSystemService("activity")?.let {
+                activityManager = IActivityManager.Stub.asInterface(ShizukuBinderWrapper(it))
+            }
+        } catch (_: Exception) {}
+        try {
+            SystemServiceHelper.getSystemService("input")?.let {
+                inputManager = IInputManager.Stub.asInterface(ShizukuBinderWrapper(it))
+            }
+        } catch (_: Exception) {}
+        try {
+            SystemServiceHelper.getSystemService("window")?.let {
+                iWindowManager = IWindowManager.Stub.asInterface(ShizukuBinderWrapper(it))
+            }
+        } catch (_: Exception) {}
+    }
+""", "initSystemService null-safe")
+
+replace_once(fv, r"""
+        if (config.useCustomConfig) return
+""", r"""
+        if (config.useCustomConfig) {
+            scaleX = freeformHeight / maxFreeformScreenSize.toFloat()
+            scaleY = scaleX
+            return
+        }
+""", "initConfig scaleX/Y")
+
+replace_once(fv, r"""
+        } catch (e: Exception) {
+            Toast.makeText(context, context.getString(R.string.create_display_fail), Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        screenListener.begin(object : ScreenListener.ScreenStateListener {
+            override fun onScreenOn() {}
+
+            //关闭屏幕隐藏小窗
+            override fun onScreenOff() {
+                //挂起状态无需更新
+                //修复 在有正在运行程序的情况下锁屏，米窗崩溃的问题 q220902.1
+                //优化 锁屏后小窗的状态 q220917.3
+                if (!isBackstage) {
+                    binding.root.alpha = 0f
+                    windowLayoutParams.flags =
+                            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
+                            WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+                    windowManager.updateViewLayout(binding.root, windowLayoutParams)
+                }
+            }
+
+            //解锁恢复小窗
+            override fun onUserPresent() {
+                //挂起状态无需更新
+                if (!isBackstage) {
+                    binding.root.alpha = 1f
+                    windowLayoutParams.flags =
+                            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
+                            WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+
+                    windowManager.updateViewLayout(binding.root, windowLayoutParams)
+                }
+            }
+        })
+""", r"""
+        } catch (e: Exception) {
+            Toast.makeText(context, context.getString(R.string.create_display_fail), Toast.LENGTH_SHORT).show()
+            destroy()
+            return
+        }
+
+        screenListener.begin(object : ScreenListener.ScreenStateListener {
+            override fun onScreenOn() {}
+
+            override fun onScreenOff() {
+                if (!isBackstage && !isDestroy && binding.root.isAttachedToWindow) {
+                    binding.root.alpha = 0f
+                    windowLayoutParams.flags =
+                        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                        WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
+                        WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+                    try {
+                        windowManager.updateViewLayout(binding.root, windowLayoutParams)
+                    } catch (_: Exception) {}
+                }
+            }
+
+            override fun onUserPresent() {
+                if (!isBackstage && !isDestroy && binding.root.isAttachedToWindow) {
+                    binding.root.alpha = 1f
+                    windowLayoutParams.flags =
+                        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                        WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
+                        WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+                    try {
+                        windowManager.updateViewLayout(binding.root, windowLayoutParams)
+                    } catch (_: Exception) {}
+                }
+            }
+        })
+""", "screenListener or-flag & attached guard")
+
+replace_once(fv, r"""
+    private fun initOrientationChangedListener() {
+        iWindowManager?.watchRotation(iRotationWatcher, Display.DEFAULT_DISPLAY)
+    }
+
+    private fun initTextureViewListener() {
+        //冷启动监听
+        var updateFrameCount = 0
+        var initFinish = false
+
+        binding.textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(
+                surface: SurfaceTexture,
+                width: Int,
+                height: Int
+            ) {
+                surface.setDefaultBufferSize(freeformScreenWidth, freeformScreenHeight)
+                virtualDisplay.surface = Surface(surface)
+
+                if (firstInit) {
+                    if (MiFreeform.me?.getControlService()?.execShell("am start -n ${config.packageName}/${config.activityName} --user ${config.userId} --display ${virtualDisplay.display.displayId}", false) == true) {
+                        FreeformHelper.addFreeformToSet(this@FreeformView)
+                        firstInit = false
+                    }
+                    //启动失败
+                    else {
+                        destroy()
+                    }
+                }
+            }
+""", r"""
+    private fun initOrientationChangedListener() {
+        try {
+            iWindowManager?.watchRotation(iRotationWatcher, Display.DEFAULT_DISPLAY)
+        } catch (_: Exception) {}
+    }
+
+    private fun shellEscape(value: String): String {
+        return "'" + value.replace("'", "'\\''") + "'"
+    }
+
+    private fun buildStartCommand(displayId: Int): String? {
+        val componentRegex = Regex("^[A-Za-z0-9._/\$]+$")
+        if (!componentRegex.matches(config.packageName) || !componentRegex.matches(config.activityName)) {
+            return null
+        }
+        val sb = StringBuilder()
+        sb.append("am start -n ")
+            .append(config.packageName)
+            .append('/')
+            .append(config.activityName)
+            .append(" --user ").append(config.userId)
+            .append(" --display ").append(displayId)
+
+        val extraStr = config.extras?.trim()
+        if (!extraStr.isNullOrEmpty()) {
+            if (Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://.*").matches(extraStr)) {
+                sb.append(" -d ").append(shellEscape(extraStr))
+            } else {
+                extraStr.split(';', '&').forEach { pair ->
+                    val idx = pair.indexOf('=')
+                    if (idx > 0) {
+                        val key = pair.substring(0, idx).trim()
+                        val value = pair.substring(idx + 1).trim()
+                        if (key.isNotEmpty()) {
+                            sb.append(" --es ").append(shellEscape(key)).append(' ').append(shellEscape(value))
+                        }
+                    }
+                }
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun initTextureViewListener() {
+        var updateFrameCount = 0
+        var initFinish = false
+
+        binding.textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(
+                surface: SurfaceTexture,
+                width: Int,
+                height: Int
+            ) {
+                surface.setDefaultBufferSize(freeformScreenWidth, freeformScreenHeight)
+                if (::virtualDisplay.isInitialized) {
+                    virtualDisplay.surface = Surface(surface)
+                }
+
+                if (firstInit && ::virtualDisplay.isInitialized) {
+                    val cmd = buildStartCommand(virtualDisplay.display.displayId)
+                    val started = if (cmd != null) {
+                        try {
+                            MiFreeform.me?.getControlService()?.execShell(cmd, false) == true
+                        } catch (_: Exception) {
+                            false
+                        }
+                    } else {
+                        false
+                    }
+                    if (started) {
+                        FreeformHelper.addFreeformToSet(this@FreeformView)
+                        firstInit = false
+                    } else {
+                        destroy()
+                    }
+                }
+            }
+""", "initTextureViewListener + extras")
+
+replace_once(fv, r"""
+        try {
+            windowManager.addView(binding.root, windowLayoutParams)
+        } catch (e: Exception) {
+            try {
+                windowManager.removeViewImmediate(binding.root)
+            } catch (e: Exception) {}
+
+            if (Settings.canDrawOverlays(context)) {
+                windowManager.addView(binding.root, windowLayoutParams.apply {
+                    type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                })
+            } else {
+""", r"""
+        try {
+            windowManager.addView(binding.root, windowLayoutParams)
+        } catch (e: Exception) {
+            if (binding.root.isAttachedToWindow) {
+                try {
+                    windowManager.removeViewImmediate(binding.root)
+                } catch (_: Exception) {}
+            }
+
+            if (Settings.canDrawOverlays(context)) {
+                try {
+                    windowManager.addView(binding.root, windowLayoutParams.apply {
+                        type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                    })
+                } catch (_: Exception) {
+                    destroy()
+                }
+            } else {
+""", "showWindow fallback safety")
+
+replace_once(fv, r"""
+    private fun resizeVirtualDisplay() {
+        virtualDisplay.resize(
+            freeformScreenWidth,
+            freeformScreenHeight,
+            config.freeformDpi
+        )
+    }
+""", r"""
+    private fun resizeVirtualDisplay() {
+        if (::virtualDisplay.isInitialized) {
+            virtualDisplay.resize(
+                freeformScreenWidth,
+                freeformScreenHeight,
+                config.freeformDpi
+            )
+        }
+    }
+""", "resizeVirtualDisplay guard")
+
+replace_once(fv, r"""
+        //非后台挂起状态才进行刷新
+        if (!isBackstage) {
+            windowManager.updateViewLayout(
+                binding.root,
+                windowLayoutParams
+            )
+        }
+    }
+
+    /**
+     * 如果小窗无法控制了，可以尝试移动到屏幕中心以控制
+     */
+    override fun toScreenCenter() {
+        windowLayoutParams.x = 0
+        windowLayoutParams.y = 0
+    }
+
+    override fun moveToFirst() {
+        windowManager.removeViewImmediate(binding.root)
+        windowManager.addView(binding.root, windowLayoutParams)
+        FreeformHelper.addFreeformToSet(this)
+    }
+
+    /**
+     * 隐藏小窗到后台
+     */
+    private fun toBackstage() {
+        windowManager.removeViewImmediate(binding.root)
+        FreeformHelper.removeFreeformFromSet(this)
+        FreeformHelper.addMiniFreeformToSet(this)
+        isBackstage = true
+    }
+
+    /**
+     * 从后台恢复
+     */
+    override fun fromBackstage() {
+        windowManager.addView(binding.root, windowLayoutParams)
+        FreeformHelper.removeMiniFreeformFromSet(this)
+        FreeformHelper.addFreeformToSet(this)
+        isBackstage = false
+    }
+
+    /**
+     * 尝试将小窗内容全屏
+     */
+    private fun moveTaskToDefaultDisplay() {
+        isDestroy = true
+        virtualDisplay.resize(realScreenWidth, realScreenHeight, FreeformHelper.getScreenDpi(context))
+        MiFreeform.me?.getControlService()?.execShell("am start -n ${config.packageName}/${config.activityName} --user ${config.userId} --display 0", false)
+        destroy()
+    }
+""", r"""
+        if (!isBackstage && !isDestroy && ::binding.isInitialized && binding.root.isAttachedToWindow) {
+            try {
+                windowManager.updateViewLayout(binding.root, windowLayoutParams)
+            } catch (_: Exception) {}
+        }
+    }
+
+    override fun toScreenCenter() {
+        windowLayoutParams.x = 0
+        windowLayoutParams.y = 0
+    }
+
+    override fun moveToFirst() {
+        if (isDestroy || isBackstage || !::binding.isInitialized) return
+        try {
+            if (binding.root.isAttachedToWindow) {
+                windowManager.removeViewImmediate(binding.root)
+            }
+            windowManager.addView(binding.root, windowLayoutParams)
+            FreeformHelper.addFreeformToSet(this)
+        } catch (_: Exception) {}
+    }
+
+    private fun toBackstage() {
+        if (isDestroy || isBackstage || !::binding.isInitialized) return
+        try {
+            if (binding.root.isAttachedToWindow) {
+                windowManager.removeViewImmediate(binding.root)
+            }
+            FreeformHelper.removeFreeformFromSet(this)
+            FreeformHelper.addMiniFreeformToSet(this)
+            isBackstage = true
+        } catch (_: Exception) {}
+    }
+
+    override fun fromBackstage() {
+        if (isDestroy || !isBackstage || !::binding.isInitialized) return
+        try {
+            if (!binding.root.isAttachedToWindow) {
+                windowManager.addView(binding.root, windowLayoutParams)
+            }
+            FreeformHelper.removeMiniFreeformFromSet(this)
+            FreeformHelper.addFreeformToSet(this)
+            isBackstage = false
+        } catch (_: Exception) {}
+    }
+
+    private fun moveTaskToDefaultDisplay() {
+        if (::virtualDisplay.isInitialized) {
+            val displayId = virtualDisplay.display.displayId
+            virtualDisplay.resize(realScreenWidth, realScreenHeight, FreeformHelper.getScreenDpi(context))
+            var moved = false
+            if (taskId != -1 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                try {
+                    activityTaskManager?.moveRootTaskToDisplay(taskId, Display.DEFAULT_DISPLAY)
+                    moved = true
+                } catch (_: Exception) {}
+            }
+            if (!moved) {
+                try {
+                    moved = MiFreeform.me?.getControlService()?.moveStack(displayId) == true
+                } catch (_: Exception) {}
+            }
+            if (!moved) {
+                val cmd = buildStartCommand(Display.DEFAULT_DISPLAY)
+                if (cmd != null) {
+                    try {
+                        MiFreeform.me?.getControlService()?.execShell(cmd, false)
+                    } catch (_: Exception) {}
+                }
+            }
+        }
+        destroy()
+    }
+""", "window state + moveTaskToDefaultDisplay")
+
+replace_once(fv, r"""
+    override fun onTouch(v: View, event: MotionEvent): Boolean {
+        when (event.action) {
+            MotionEvent.ACTION_DOWN -> {
+                if (FreeformHelper.isShowingFirst(this)) {
+                    handleDownEvent(v, event)
+                } else {
+                    //不是处于最上层要移动到最上层
+                    moveToFirst()
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                handleMoveEvent(v, event)
+            }
+            MotionEvent.ACTION_UP -> {
+                handleUpEvent(v, event)
+            }
+        }
+        return true
+    }
+""", r"""
+    override fun onTouch(v: View, event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (FreeformHelper.isShowingFirst(this)) {
+                    handleDownEvent(v, event)
+                } else {
+                    moveToFirst()
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                handleMoveEvent(v, event)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                handleUpEvent(v, event)
+            }
+        }
+        return true
+    }
+""", "onTouch ACTION_CANCEL")
+
+replace_once(fv, r"""
+    private fun handleMove(dx: Float, dy: Float) {
+        windowManager.updateViewLayout(binding.root, windowLayoutParams.apply {
+            x = (x + dx).roundToInt()
+            y = ((y + dy).roundToInt())
+        })
+    }
+""", r"""
+    private fun handleMove(dx: Float, dy: Float) {
+        if (!isDestroy && !isBackstage && binding.root.isAttachedToWindow) {
+            try {
+                windowManager.updateViewLayout(binding.root, windowLayoutParams.apply {
+                    x = (x + dx).roundToInt()
+                    y = (y + dy).roundToInt()
+                })
+            } catch (_: Exception) {}
+        }
+    }
+""", "handleMove guard")
+
+replace_once(fv, r"""
+    private fun pressBackPreQ() {
+        val down = KeyEvent(
+""", r"""
+    private fun pressBackPreQ() {
+        if (!::virtualDisplay.isInitialized) return
+        val down = KeyEvent(
+""", "pressBackPreQ guard")
+
+replace_once(fv, r"""
+    private fun destroy() {
+        //记录位置
+        if (viewModel.getBooleanSp("remember_freeform_position", false)) {
+            val sp = context.getSharedPreferences(MiFreeform.APP_SETTINGS_NAME, Context.MODE_PRIVATE)
+            if (screenRotation == Surface.ROTATION_90 || screenRotation == Surface.ROTATION_270) {
+                sp.edit()
+                    .putInt(REMEMBER_LAND_X, windowLayoutParams.x)
+                    .putInt(REMEMBER_LAND_Y, windowLayoutParams.y)
+                    .putInt(REMEMBER_LAND_HEIGHT, freeformHeight)
+                    .apply()
+            } else {
+                sp.edit()
+                    .putInt(REMEMBER_X, windowLayoutParams.x)
+                    .putInt(REMEMBER_Y, windowLayoutParams.y)
+                    .putInt(REMEMBER_HEIGHT, freeformHeight)
+                    .apply()
+            }
+        }
+
+        isDestroy = true
+        try {
+            windowManager.removeViewImmediate(binding.root)
+        }catch (e: Exception) { }
+        virtualDisplay.surface.release()
+        virtualDisplay.release()
+
+        try {
+            iWindowManager?.removeRotationWatcher(iRotationWatcher)
+        } catch (e: Exception) {}
+
+
+        try {
+            screenListener.unregisterListener()
+        } catch (e: Exception) {}
+
+        //移除小窗管理
+        FreeformHelper.removeFreeformFromSet(this)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            activityTaskManager?.unregisterTaskStackListener(taskStackListener)
+        }
+    }
+""", r"""
+    private fun destroy() {
+        if (isDestroy) return
+        isDestroy = true
+
+        if (viewModel.getBooleanSp("remember_freeform_position", false)) {
+            val sp = context.getSharedPreferences(MiFreeform.APP_SETTINGS_NAME, Context.MODE_PRIVATE)
+            if (screenRotation == Surface.ROTATION_90 || screenRotation == Surface.ROTATION_270) {
+                sp.edit()
+                    .putInt(REMEMBER_LAND_X, windowLayoutParams.x)
+                    .putInt(REMEMBER_LAND_Y, windowLayoutParams.y)
+                    .putInt(REMEMBER_LAND_HEIGHT, freeformHeight)
+                    .apply()
+            } else {
+                sp.edit()
+                    .putInt(REMEMBER_X, windowLayoutParams.x)
+                    .putInt(REMEMBER_Y, windowLayoutParams.y)
+                    .putInt(REMEMBER_HEIGHT, freeformHeight)
+                    .apply()
+            }
+        }
+
+        if (::binding.isInitialized && binding.root.isAttachedToWindow) {
+            try {
+                windowManager.removeViewImmediate(binding.root)
+            } catch (_: Exception) {}
+        }
+
+        if (::virtualDisplay.isInitialized) {
+            try {
+                virtualDisplay.surface?.release()
+            } catch (_: Exception) {}
+            try {
+                virtualDisplay.release()
+            } catch (_: Exception) {}
+        }
+
+        try {
+            iWindowManager?.removeRotationWatcher(iRotationWatcher)
+        } catch (_: Exception) {}
+
+        try {
+            screenListener.unregisterListener()
+        } catch (_: Exception) {}
+
+        FreeformHelper.removeFreeformFromSet(this)
+        FreeformHelper.removeMiniFreeformFromSet(this)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                activityTaskManager?.unregisterTaskStackListener(taskStackListener)
+            } catch (_: Exception) {}
+        }
+
+        scope.cancel()
+    }
+""", "destroy cleanup")
+
+replace_once(fv, r"""
+    //优化 将触摸设置为一等公民，以支持多点触控，也可以看一下为什么那样，多点触控就不支持了... q220906.1
+    private inner class TouchListener : View.OnTouchListener{
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouch(v: View, event: MotionEvent): Boolean {
+            handleTouch(event)
+            when(event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (FreeformHelper.isShowingFirst(this@FreeformView)) {
+                        touchId = R.id.textureView
+                    } else {
+                        moveToFirst()
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    touchId = -1
+                }
+            }
+            return true
+        }
+
+        /**
+         * 触控处理
+         */
+        private fun handleTouch(event: MotionEvent) {
+            val pointerCoords: Array<MotionEvent.PointerCoords?> = arrayOfNulls(event.pointerCount)
+            val pointerProperties: Array<MotionEvent.PointerProperties?> = arrayOfNulls(event.pointerCount)
+            for (i in 0 until event.pointerCount) {
+                val oldCoords = MotionEvent.PointerCoords()
+                val pointerProperty = MotionEvent.PointerProperties()
+                event.getPointerCoords(i, oldCoords)
+                event.getPointerProperties(i, pointerProperty)
+                pointerCoords[i] = oldCoords
+                pointerCoords[i]!!.apply {
+                    x = oldCoords.x / scaleX
+                    y = oldCoords.y / scaleY
+                }
+                pointerProperties[i] = pointerProperty
+            }
+
+            val newEvent = MotionEvent.obtain(
+                event.downTime,
+                event.eventTime,
+                event.action,
+                event.pointerCount,
+                pointerProperties,
+                pointerCoords,
+                event.metaState,
+                event.buttonState,
+                event.xPrecision,
+                event.yPrecision,
+                event.deviceId,
+                event.edgeFlags,
+                event.source,
+                event.flags
+            )
+
+            setDisplayIdMethod?.invoke(newEvent, virtualDisplay.display.displayId)
+            inputManager!!.injectInputEvent(newEvent, 0)
+            newEvent.recycle()
+        }
+    }
+
+    private inner class TouchListenerPreQ : View.OnTouchListener {
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouch(v: View, event: MotionEvent): Boolean {
+            handleTouch(event)
+            when(event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (FreeformHelper.isShowingFirst(this@FreeformView)) {
+                        touchId = R.id.textureView
+                    } else {
+                        moveToFirst()
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    touchId = -1
+                    //handleTouch2(event)
+                }
+            }
+            return true
+        }
+
+        /**
+         * 触控处理
+         */
+        private fun handleTouch(event: MotionEvent) {
+            val pointerCoords: Array<MotionEvent.PointerCoords?> = arrayOfNulls(event.pointerCount)
+            val pointerProperties: Array<MotionEvent.PointerProperties?> = arrayOfNulls(event.pointerCount)
+            for (i in 0 until event.pointerCount) {
+                val oldCoords = MotionEvent.PointerCoords()
+                val pointerProperty = MotionEvent.PointerProperties()
+                event.getPointerCoords(i, oldCoords)
+                event.getPointerProperties(i, pointerProperty)
+                pointerCoords[i] = oldCoords
+                pointerCoords[i]!!.apply {
+                    x = oldCoords.x / scaleX
+                    y = oldCoords.y / scaleY
+                }
+                pointerProperties[i] = pointerProperty
+            }
+
+            val newEvent = MotionEvent.obtain(
+                event.downTime,
+                event.eventTime,
+                event.action,
+                event.pointerCount,
+                pointerProperties,
+                pointerCoords,
+                event.metaState,
+                event.buttonState,
+                event.xPrecision,
+                event.yPrecision,
+                event.deviceId,
+                event.edgeFlags,
+                event.source,
+                event.flags
+            )
+            inputManager?.injectInputEvent(newEvent, virtualDisplay.display.displayId)
+            newEvent.recycle()
+        }
+    }
+""", r"""
+    private inner class TouchListener : View.OnTouchListener {
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouch(v: View, event: MotionEvent): Boolean {
+            handleTouch(event)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (FreeformHelper.isShowingFirst(this@FreeformView)) {
+                        touchId = R.id.textureView
+                    } else {
+                        moveToFirst()
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    touchId = -1
+                }
+            }
+            return true
+        }
+
+        private fun handleTouch(event: MotionEvent) {
+            val im = inputManager ?: return
+            if (!::virtualDisplay.isInitialized) return
+            val pointerCoords: Array<MotionEvent.PointerCoords?> = arrayOfNulls(event.pointerCount)
+            val pointerProperties: Array<MotionEvent.PointerProperties?> = arrayOfNulls(event.pointerCount)
+            for (i in 0 until event.pointerCount) {
+                val oldCoords = MotionEvent.PointerCoords()
+                val pointerProperty = MotionEvent.PointerProperties()
+                event.getPointerCoords(i, oldCoords)
+                event.getPointerProperties(i, pointerProperty)
+                pointerCoords[i] = oldCoords.apply {
+                    x = oldCoords.x / scaleX
+                    y = oldCoords.y / scaleY
+                }
+                pointerProperties[i] = pointerProperty
+            }
+
+            val newEvent = MotionEvent.obtain(
+                event.downTime,
+                event.eventTime,
+                event.action,
+                event.pointerCount,
+                pointerProperties,
+                pointerCoords,
+                event.metaState,
+                event.buttonState,
+                event.xPrecision,
+                event.yPrecision,
+                event.deviceId,
+                event.edgeFlags,
+                event.source,
+                event.flags
+            )
+
+            try {
+                setDisplayIdMethod?.invoke(newEvent, virtualDisplay.display.displayId)
+                im.injectInputEvent(newEvent, 0)
+            } catch (_: Exception) {} finally {
+                newEvent.recycle()
+            }
+        }
+    }
+
+    private inner class TouchListenerPreQ : View.OnTouchListener {
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouch(v: View, event: MotionEvent): Boolean {
+            handleTouch(event)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (FreeformHelper.isShowingFirst(this@FreeformView)) {
+                        touchId = R.id.textureView
+                    } else {
+                        moveToFirst()
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    touchId = -1
+                }
+            }
+            return true
+        }
+
+        private fun handleTouch(event: MotionEvent) {
+            val im = inputManager ?: return
+            if (!::virtualDisplay.isInitialized) return
+            val pointerCoords: Array<MotionEvent.PointerCoords?> = arrayOfNulls(event.pointerCount)
+            val pointerProperties: Array<MotionEvent.PointerProperties?> = arrayOfNulls(event.pointerCount)
+            for (i in 0 until event.pointerCount) {
+                val oldCoords = MotionEvent.PointerCoords()
+                val pointerProperty = MotionEvent.PointerProperties()
+                event.getPointerCoords(i, oldCoords)
+                event.getPointerProperties(i, pointerProperty)
+                pointerCoords[i] = oldCoords.apply {
+                    x = oldCoords.x / scaleX
+                    y = oldCoords.y / scaleY
+                }
+                pointerProperties[i] = pointerProperty
+            }
+
+            val newEvent = MotionEvent.obtain(
+                event.downTime,
+                event.eventTime,
+                event.action,
+                event.pointerCount,
+                pointerProperties,
+                pointerCoords,
+                event.metaState,
+                event.buttonState,
+                event.xPrecision,
+                event.yPrecision,
+                event.deviceId,
+                event.edgeFlags,
+                event.source,
+                event.flags
+            )
+            try {
+                im.injectInputEvent(newEvent, virtualDisplay.display.displayId)
+            } catch (_: Exception) {} finally {
+                newEvent.recycle()
+            }
+        }
+    }
+""", "TouchListener null-safe")
+
+replace_once(fv, r"""
+        override fun onTaskDisplayChanged(tId: Int, newDisplayId: Int) {
+            if (taskId == -1 && newDisplayId == virtualDisplay.display.displayId) taskId = tId
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (config.useSuiRefuseToFullScreen && !isDestroy && tId == taskId && newDisplayId == Display.DEFAULT_DISPLAY) {
+                    activityTaskManager?.moveRootTaskToDisplay(tId, virtualDisplay.display.displayId)
+                }
+            }
+        }
+
+        override fun onTaskMovedToFront(taskInfo: ActivityManager.RunningTaskInfo) {
+            try {
+                val userId = taskInfo::class.java.getField("userId").get(taskInfo)
+                if (taskInfo.baseActivity!!.packageName == config.packageName && userId == config.userId) {
+                    taskId = taskInfo.taskId
+                }
+            } catch (e: Exception) { }
+        }
+""", r"""
+        override fun onTaskDisplayChanged(tId: Int, newDisplayId: Int) {
+            if (!::virtualDisplay.isInitialized) return
+            if (taskId == -1 && newDisplayId == virtualDisplay.display.displayId) taskId = tId
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (config.useSuiRefuseToFullScreen && !isDestroy && tId == taskId && newDisplayId == Display.DEFAULT_DISPLAY) {
+                    try {
+                        activityTaskManager?.moveRootTaskToDisplay(tId, virtualDisplay.display.displayId)
+                    } catch (_: Exception) {}
+                }
+            }
+        }
+
+        override fun onTaskMovedToFront(taskInfo: ActivityManager.RunningTaskInfo) {
+            try {
+                val userId = taskInfo::class.java.getField("userId").get(taskInfo)
+                if (taskInfo.baseActivity?.packageName == config.packageName && userId == config.userId) {
+                    taskId = taskInfo.taskId
+                }
+            } catch (_: Exception) {}
+        }
+""", "MTaskStackListener null-safe")
+
+replace_once(fv, r"""
+                MotionEvent.ACTION_UP -> {
+                    touchId = -1
+
+                    freeformScreenWidth = (freeformScreenHeight * (freeformWidth / freeformHeight.toFloat())).roundToInt()
+                    minFreeformScreenSize = freeformScreenWidth
+                    scaleY = freeformWidth / minFreeformScreenSize.toFloat()
+                    resizeVirtualDisplay()
+                    //修复 自由调整比例时小窗比例可能不刷新的问题 q220925.2
+                    binding.textureView.surfaceTextureListener?.onSurfaceTextureSizeChanged(binding.textureView.surfaceTexture!!, freeformScreenWidth, freeformScreenHeight)
+                }
+""", r"""
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    touchId = -1
+
+                    freeformScreenWidth = max(1, (freeformScreenHeight * (freeformWidth / freeformHeight.toFloat())).roundToInt())
+                    minFreeformScreenSize = freeformScreenWidth
+                    scaleY = freeformWidth / minFreeformScreenSize.toFloat()
+                    resizeVirtualDisplay()
+                    binding.textureView.surfaceTexture?.let { surfaceTexture ->
+                        binding.textureView.surfaceTextureListener?.onSurfaceTextureSizeChanged(surfaceTexture, freeformScreenWidth, freeformScreenHeight)
+                    }
+                }
+""", "ScaleTouchListenerAuto null-safe")
+
+# 11. Room y ViewModels
+replace_once(
+    "app/src/main/java/com/sunshine/freeform/room/MyDatabase.kt",
+    r"""
+                database = Room.databaseBuilder(context.applicationContext, MyDatabase::class.java, "database.db")
+                    .allowMainThreadQueries()
+                    .addMigrations(MIGRATION_1_2)
+""",
+    r"""
+                database = Room.databaseBuilder(context.applicationContext, MyDatabase::class.java, "database.db")
+                    .addMigrations(MIGRATION_1_2)
+""",
+    "remove allowMainThreadQueries"
+)
+
+write_file("app/src/main/java/com/sunshine/freeform/ui/choose_apps/ChooseAppsViewModel.kt", r"""
+package com.sunshine.freeform.ui.choose_apps
+
+import android.app.Application
+import android.content.Context
+import android.content.pm.LauncherActivityInfo
+import android.os.UserManager
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.LiveData
+import androidx.lifecycle.viewModelScope
+import com.sunshine.freeform.app.MiFreeform
+import com.sunshine.freeform.room.DatabaseRepository
+import com.sunshine.freeform.room.FreeFormAppsEntity
+import com.sunshine.freeform.room.NotificationAppsEntity
+import com.sunshine.freeform.systemapi.UserHandle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+class ChooseAppsViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val repository = DatabaseRepository(application)
+    private val sp = application.getSharedPreferences(MiFreeform.APP_SETTINGS_NAME, Context.MODE_PRIVATE)
+
+    var type = 1
+
+    fun getAllApps(): LiveData<List<FreeFormAppsEntity>?> = repository.getAllFreeForm()
+    fun getAllNotificationApps(): LiveData<List<NotificationAppsEntity>?> = repository.getAllNotification()
+
+    fun insertApps(packageName: String, userId: Int) {
+        val currentType = type
+        viewModelScope.launch(Dispatchers.IO) {
+            when (currentType) {
+                2 -> {
+                    repository.insertNotification(packageName, userId)
+                    notifyNotificationAppsChanged()
+                }
+                else -> repository.insertFreeForm(packageName, userId)
+            }
+        }
+    }
+
+    fun deleteApps(packageName: String, userId: Int) {
+        val currentType = type
+        viewModelScope.launch(Dispatchers.IO) {
+            when (currentType) {
+                2 -> {
+                    repository.deleteNotification(packageName, userId)
+                    notifyNotificationAppsChanged()
+                }
+                else -> repository.deleteFreeForm(packageName, userId)
+            }
+        }
+    }
+
+    fun deleteAll() {
+        val currentType = type
+        viewModelScope.launch(Dispatchers.IO) {
+            when (currentType) {
+                2 -> {
+                    repository.deleteAllNotification()
+                    notifyNotificationAppsChanged()
+                }
+                1 -> repository.deleteAllFreeForm()
+            }
+        }
+    }
+
+    fun insertAllApps(allAppsList: ArrayList<LauncherActivityInfo>, userManager: UserManager) {
+        val currentType = type
+        val snapshot = allAppsList.toList()
+        viewModelScope.launch(Dispatchers.IO) {
+            when (currentType) {
+                2 -> {
+                    repository.deleteAllNotification()
+                    snapshot.forEach {
+                        repository.insertNotification(
+                            it.applicationInfo.packageName,
+                            UserHandle.getUserId(it.user, it.applicationInfo.uid)
+                        )
+                    }
+                    notifyNotificationAppsChanged()
+                }
+                1 -> {
+                    repository.deleteAllFreeForm()
+                    snapshot.forEach {
+                        repository.insertFreeForm(
+                            it.applicationInfo.packageName,
+                            UserHandle.getUserId(it.user, it.applicationInfo.uid)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun notifyNotificationAppsChanged() {
+        putBoolean("notify_freeform_changed", !getBoolean("notify_freeform_changed", false))
+    }
+
+    private fun putBoolean(key: String, newValue: Boolean) {
+        sp.edit().putBoolean(key, newValue).apply()
+    }
+
+    private fun getBoolean(key: String, default: Boolean): Boolean = sp.getBoolean(key, default)
+}
+""")
+
+write_file("app/src/main/java/com/sunshine/freeform/ui/floating_apps_sort/FloatingAppsSortModel.kt", r"""
+package com.sunshine.freeform.ui.floating_apps_sort
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.LiveData
+import androidx.lifecycle.viewModelScope
+import com.sunshine.freeform.room.DatabaseRepository
+import com.sunshine.freeform.room.FreeFormAppsEntity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+class FloatingAppsSortModel(application: Application) : AndroidViewModel(application) {
+    private val repository = DatabaseRepository(application)
+
+    fun getAllApps(): LiveData<List<FreeFormAppsEntity>?> = repository.getAllFreeForm()
+
+    fun update(entity: FreeFormAppsEntity) {
+        val copy = FreeFormAppsEntity(entity.sortNum, entity.packageName, entity.userId)
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.update(copy)
+        }
+    }
+
+    fun deleteNotInstall(notInstallList: List<FreeFormAppsEntity>) {
+        val snapshot = notInstallList.toList()
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.deleteMore(snapshot)
+        }
+    }
+}
+""")
+
+# 12. UI / Adapters
+replace_once(
+    "app/src/main/java/com/sunshine/freeform/ui/floating/AllAppsAdapter.kt",
+    r"""
+    fun getIndex(str: String?): Int {
+        allAppsList.forEach {
+            if(Pinyin.toPinyin(it.label[0]).substring(0..0) == str){
+                return allAppsList.indexOf(it)
+            }
+        }
+        return -1
+    }
+""",
+    r"""
+    fun getIndex(str: String?): Int {
+        if (str.isNullOrEmpty()) return -1
+        allAppsList.forEach {
+            val label = it.label
+            if (label.isNotEmpty() && Pinyin.toPinyin(label[0]).substring(0..0) == str) {
+                return allAppsList.indexOf(it)
+            }
+        }
+        return -1
+    }
+""",
+    "safe getIndex"
+)
+
+write_file("app/src/main/java/com/sunshine/freeform/ui/floating/ChooseAppFloatingAdapter.kt", r"""
+package com.sunshine.freeform.ui.floating
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherApps
+import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
+import android.os.UserHandle
+import android.os.UserManager
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.TextView
+import androidx.recyclerview.widget.RecyclerView
+import com.bumptech.glide.Glide
+import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions
+import com.sunshine.freeform.R
+import com.sunshine.freeform.room.FreeFormAppsEntity
+import com.sunshine.freeform.ui.choose_apps.ChooseAppsActivity
+import com.sunshine.freeform.ui.floating_apps_sort.FloatingAppsSortActivity
+import com.sunshine.freeform.ui.freeform.FreeformConfig
+import com.sunshine.freeform.ui.freeform.FreeformHelper
+import com.sunshine.freeform.ui.freeform.FreeformView
+
+class ChooseAppFloatingAdapter(
+    private val context: Context,
+    private val apps: List<FreeFormAppsEntity>?,
+    private val callback: ChooseAppFloatingView.ClickListener,
+    private val allAppsCallback: ChooseAppFloatingView.ClickListener
+) : RecyclerView.Adapter<ChooseAppFloatingAdapter.ViewHolder>() {
+
+    private var resolveInfoList: MutableList<ResolveInfo>
+    private lateinit var launcherApps: LauncherApps
+    private val userHandleMap = HashMap<Int, UserHandle>()
+    private val miniFreeformSize = FreeformHelper.getMiniFreeformStackSet().size()
+    private val appList = apps ?: emptyList()
+
+    inner class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+        val icon: ImageView = itemView.findViewById(R.id.imageView_icon)
+        val click: View = itemView.findViewById(R.id.view_click)
+        val appName: TextView = itemView.findViewById(R.id.textView_appName)
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
+        val userManager = context.getSystemService(Context.USER_SERVICE) as UserManager
+        launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
+
+        userManager.userProfiles.forEach {
+            userHandleMap[com.sunshine.freeform.systemapi.UserHandle.getUserId(it)] = it
+        }
+
+        return ViewHolder(
+            LayoutInflater.from(parent.context).inflate(
+                R.layout.item_floating,
+                parent,
+                false
+            )
+        )
+    }
+
+    override fun getItemCount(): Int = appList.size + 2 + miniFreeformSize
+
+    @SuppressLint("SetTextI18n")
+    override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+        when (position) {
+            0 -> {
+                holder.icon.setImageResource(R.drawable.ic_all)
+                holder.appName.text = context.getString(R.string.all_apps)
+                holder.click.setOnClickListener {
+                    allAppsCallback.onClick()
+                }
+            }
+
+            in 1..miniFreeformSize -> {
+                val miniFreeform = FreeformHelper.getMiniFreeformStackSet().get(position - 1)
+                val packageName = miniFreeform.config.packageName
+                val userId = miniFreeform.config.userId
+                try {
+                    val userHandle = userHandleMap[userId] ?: userHandleMap[0] ?: return
+                    val appInfo = launcherApps.getApplicationInfo(packageName, 0, userHandle)
+                    Glide.with(context)
+                        .load(appInfo.loadIcon(context.packageManager))
+                        .transition(DrawableTransitionOptions.withCrossFade())
+                        .into(holder.icon)
+                    holder.appName.text = "${getLabel(appInfo, userId)}\n${context.getString(R.string.running)}"
+                    holder.click.setOnClickListener {
+                        miniFreeform.fromBackstage()
+                        callback.onClick()
+                    }
+                } catch (_: PackageManager.NameNotFoundException) {}
+            }
+
+            appList.size + 1 + miniFreeformSize -> {
+                holder.icon.setImageResource(R.drawable.ic_add)
+                holder.appName.text = context.getString(R.string.edit_apps)
+                holder.click.setOnClickListener {
+                    context.startActivity(Intent(context, ChooseAppsActivity::class.java).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+                    callback.onClick()
+                }
+            }
+
+            else -> {
+                val entity = appList[position - 1 - miniFreeformSize]
+                val packageName = entity.packageName
+                val userId = entity.userId
+                try {
+                    val userHandle = userHandleMap[userId] ?: userHandleMap[0] ?: return
+                    val appInfo = launcherApps.getApplicationInfo(packageName, 0, userHandle)
+                    var activityName = launcherApps.getActivityList(packageName, userHandle).firstOrNull()?.name ?: ""
+                    if (activityName.isBlank()) {
+                        activityName = resolveInfoList.firstOrNull {
+                            it.activityInfo.applicationInfo.packageName == packageName
+                        }?.activityInfo?.name ?: ""
+                    }
+                    Glide.with(context)
+                        .load(appInfo.loadIcon(context.packageManager))
+                        .transition(DrawableTransitionOptions.withCrossFade())
+                        .into(holder.icon)
+                    holder.appName.text = getLabel(appInfo, userId)
+                    holder.click.setOnClickListener {
+                        if (activityName.isNotBlank()) {
+                            FreeformView(
+                                FreeformConfig(
+                                    packageName = packageName,
+                                    activityName = activityName,
+                                    userId = userId
+                                ),
+                                context
+                            )
+                        }
+                        callback.onClick()
+                    }
+                    holder.click.setOnLongClickListener {
+                        context.startActivity(Intent(context, FloatingAppsSortActivity::class.java).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+                        callback.onClick()
+                        true
+                    }
+                } catch (_: PackageManager.NameNotFoundException) {}
+            }
+        }
+    }
+
+    private fun getLabel(applicationInfo: ApplicationInfo, userId: Int): CharSequence {
+        return if (userId == 0) {
+            context.packageManager.getApplicationLabel(applicationInfo)
+        } else {
+            "${context.packageManager.getApplicationLabel(applicationInfo)}-${context.getString(R.string.fenshen)}${userId}"
+        }
+    }
+
+    init {
+        val intent = Intent(Intent.ACTION_MAIN, null)
+        intent.addCategory(Intent.CATEGORY_LAUNCHER)
+        resolveInfoList = context.packageManager.queryIntentActivities(intent, 0)
+    }
+}
+""")
+
+cafv = "app/src/main/java/com/sunshine/freeform/ui/floating/ChooseAppFloatingView.kt"
+replace_once(cafv, r"""
+            allFreeFormApps = chooseAppFloatingViewModel.getAllFreeFormApps().first() as ArrayList<FreeFormAppsEntity>?
+""", r"""
+            allFreeFormApps = chooseAppFloatingViewModel.getAllFreeFormApps().first()?.let { ArrayList(it) } ?: ArrayList()
+""", "safe Flow list")
+
+replace_once(cafv, r"""
+                try {
+                    windowManager.addView(floatingView, floatingViewLayoutParams)
+                } catch (e: Exception) {
+                    windowManager.removeViewImmediate(floatingView)
+                    if (Settings.canDrawOverlays(context)) {
+                        windowManager.addView(floatingView, floatingViewLayoutParams.apply {
+                            type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                        })
+                    } else {
+                        try {
+                            Toast.makeText(context, context.getString(R.string.request_overlay_permission), Toast.LENGTH_LONG).show()
+                            val intent = Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:${context.packageName}")
+                            )
+                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            context.startActivity(
+                                intent
+                            )
+                        } catch (e: Exception) {
+                            Toast.makeText(context, context.getString(R.string.request_overlay_permission_fail), Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+""", r"""
+                try {
+                    windowManager.addView(floatingView, floatingViewLayoutParams)
+                } catch (e: Exception) {
+                    if (floatingView?.isAttachedToWindow == true) {
+                        try {
+                            windowManager.removeViewImmediate(floatingView)
+                        } catch (_: Exception) {}
+                    }
+                    if (Settings.canDrawOverlays(context)) {
+                        try {
+                            windowManager.addView(floatingView, floatingViewLayoutParams.apply {
+                                type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                            })
+                        } catch (_: Exception) {
+                            removeCallback.onChooseAppWindowRemove()
+                        }
+                    } else {
+                        removeCallback.onChooseAppWindowRemove()
+                        try {
+                            Toast.makeText(context, context.getString(R.string.request_overlay_permission), Toast.LENGTH_LONG).show()
+                            val intent = Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:${context.packageName}")
+                            )
+                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            context.startActivity(intent)
+                        } catch (_: Exception) {
+                            Toast.makeText(context, context.getString(R.string.request_overlay_permission_fail), Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+""", "safe addView fallback")
+
+replace_once(cafv, r"""
+    fun onScreenRotationChanged(newRotation: Int) {
+        screenRotation = newRotation
+        try {
+            windowManager.removeViewImmediate(floatingView)
+        }catch (e: Exception){ }
+        try {
+            windowManager.removeViewImmediate(allAppsView)
+        }catch (e: Exception) { }
+        removeCallback.onChooseAppWindowRemove()
+    }
+""", r"""
+    fun onScreenRotationChanged(newRotation: Int) {
+        screenRotation = newRotation
+        if (floatingView?.isAttachedToWindow == true) {
+            try {
+                windowManager.removeViewImmediate(floatingView)
+            } catch (_: Exception) {}
+        }
+        if (allAppsView?.isAttachedToWindow == true) {
+            try {
+                windowManager.removeViewImmediate(allAppsView)
+            } catch (_: Exception) {}
+        }
+        removeCallback.onChooseAppWindowRemove()
+    }
+
+    fun destroy() {
+        if (floatingView?.isAttachedToWindow == true) {
+            try {
+                windowManager.removeViewImmediate(floatingView)
+            } catch (_: Exception) {}
+        }
+        if (allAppsView?.isAttachedToWindow == true) {
+            try {
+                windowManager.removeViewImmediate(allAppsView)
+            } catch (_: Exception) {}
+        }
+        scope.cancel()
+    }
+""", "destroy & rotation cleanup")
+
+replace_once(cafv, r"""
+                val userHandle = if (userHandleMap.containsKey(it.userId)) userHandleMap[it.userId]!! else userHandleMap[0]!!
+                if (!PackageUtils.hasInstallThisPackageWithUserId(it.packageName, launcherApps, userHandle)) {
+""", r"""
+                val userHandle = userHandleMap[it.userId] ?: userHandleMap[0]
+                if (userHandle == null || !PackageUtils.hasInstallThisPackageWithUserId(it.packageName, launcherApps, userHandle)) {
+""", "null-safe userHandle")
+
+replace_once(cafv, r"""
+        Collections.sort(allFreeFormApps, AppsComparable())
+""", r"""
+        allFreeFormApps?.let { Collections.sort(it, AppsComparable()) }
+""", "safe sort")
+
+replace_once(cafv, r"""
+                allAppsList.forEach {
+                    appsPinyinMap[it.label.toString()] = Pinyin.toPinyin(it.label[0])
+                }
+                Collections.sort(allAppsList, PinyinComparable())
+""", r"""
+                allAppsList.forEach {
+                    val labelStr = it.label.toString()
+                    appsPinyinMap[labelStr] = if (labelStr.isNotEmpty()) Pinyin.toPinyin(labelStr[0]) else ""
+                }
+                allAppsList.sortWith { o1, o2 ->
+                    val p1 = appsPinyinMap[o1.label.toString()] ?: ""
+                    val p2 = appsPinyinMap[o2.label.toString()] ?: ""
+                    p1.compareTo(p2)
+                }
+""", "fix Pinyin String key & empty label")
+
+replace_once(cafv, r"""
+        override fun compare(o1: FreeFormAppsEntity?, o2: FreeFormAppsEntity?): Int {
+            return o1!!.sortNum.compareTo(o2!!.sortNum)
+        }
+""", r"""
+        override fun compare(o1: FreeFormAppsEntity?, o2: FreeFormAppsEntity?): Int {
+            return (o1?.sortNum ?: 0).compareTo(o2?.sortNum ?: 0)
+        }
+""", "null-safe AppsComparable")
+
+caa = "app/src/main/java/com/sunshine/freeform/ui/choose_apps/ChooseAppsActivity.kt"
+replace_once(caa, r"""
+import androidx.lifecycle.ViewModelProvider
+import androidx.recyclerview.widget.LinearLayoutManager
+import com.sunshine.freeform.R
+import com.sunshine.freeform.databinding.ActivityChooseAppsBinding
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.launch
+""", r"""
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import com.sunshine.freeform.R
+import com.sunshine.freeform.databinding.ActivityChooseAppsBinding
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+""", "lifecycleScope import")
+
+replace_once(caa, r"""
+        if (type == TYPE_FLOATING) {
+            supportActionBar!!.title = getString(R.string.label_floating_apps)
+            //获取数据库中要使用小窗的应用列表，并且放到一个表中，用于在列表中展示
+            viewModel.getAllApps().observe(this@ChooseAppsActivity) { list ->
+                this@ChooseAppsActivity.appsList = list as ArrayList<*>
+                showAppsList(type)
+            }
+        } else {
+            supportActionBar!!.title = getString(R.string.label_notification_apps)
+            viewModel.getAllNotificationApps().observe(this) { list ->
+                //allAppsList.clear()
+                this.appsList = list as ArrayList<*>
+                showAppsList(type)
+            }
+        }
+""", r"""
+        if (type == TYPE_FLOATING) {
+            supportActionBar?.title = getString(R.string.label_floating_apps)
+            viewModel.getAllApps().observe(this@ChooseAppsActivity) { list ->
+                this@ChooseAppsActivity.appsList = ArrayList(list.orEmpty())
+                showAppsList(type)
+            }
+        } else {
+            supportActionBar?.title = getString(R.string.label_notification_apps)
+            viewModel.getAllNotificationApps().observe(this) { list ->
+                this.appsList = ArrayList(list.orEmpty())
+                showAppsList(type)
+            }
+        }
+""", "safe observe list")
+
+replace_once(caa, r"""
+    private fun showAppsList(type: Int) {
+        if (firstObserver || needToUpdateView) {
+            GlobalScope.launch(Dispatchers.IO) {
+                val intent = Intent(Intent.ACTION_MAIN, null)
+                intent.addCategory(Intent.CATEGORY_LAUNCHER)
+
+                if (allAppsList.isEmpty()) {
+                    /**
+                     * 获取所有用户下的应用（包括工作资料）
+                     */
+                    userManager.userProfiles.forEach {
+                        allAppsList.addAll(launcherApps.getActivityList(null, it))
+                    }
+
+                    allAppsList.sortWith { o1, o2 ->
+                        Collator.getInstance().compare(
+                            o1!!.applicationInfo.loadLabel(packageManager),
+                            o2!!.applicationInfo.loadLabel(packageManager)
+                        )
+                    }
+                }
+
+                withContext(Dispatchers.Main) {
+                    //加载条关闭
+                    binding.lottieView.cancelAnimation()
+                    binding.lottieView.animate().alpha(0f).setDuration(300).start()
+
+                    binding.recyclerApps.layoutManager = LinearLayoutManager(this@ChooseAppsActivity)
+                    adapter = AppsRecyclerAdapter(allAppsList, viewModel, appsList!!, type, this@ChooseAppsActivity)
+                    binding.recyclerApps.adapter = adapter
+
+                    firstObserver = false
+                    needToUpdateView = false
+                }
+            }
+        }
+    }
+""", r"""
+    private fun showAppsList(type: Int) {
+        if (firstObserver || needToUpdateView) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                if (allAppsList.isEmpty()) {
+                    val tempList = ArrayList<LauncherActivityInfo>()
+                    userManager.userProfiles.forEach {
+                        tempList.addAll(launcherApps.getActivityList(null, it))
+                    }
+                    val collator = Collator.getInstance()
+                    tempList.sortWith { o1, o2 ->
+                        collator.compare(
+                            o1.label.toString(),
+                            o2.label.toString()
+                        )
+                    }
+                    allAppsList.addAll(tempList)
+                }
+
+                withContext(Dispatchers.Main) {
+                    binding.lottieView.cancelAnimation()
+                    binding.lottieView.animate().alpha(0f).setDuration(300).start()
+
+                    binding.recyclerApps.layoutManager = LinearLayoutManager(this@ChooseAppsActivity)
+                    adapter = AppsRecyclerAdapter(allAppsList, viewModel, appsList ?: ArrayList<Any>(), type, this@ChooseAppsActivity)
+                    binding.recyclerApps.adapter = adapter
+
+                    firstObserver = false
+                    needToUpdateView = false
+                }
+            }
+        }
+    }
+""", "lifecycleScope + Collator String")
+
+fasa = "app/src/main/java/com/sunshine/freeform/ui/floating_apps_sort/FloatingAppsSortActivity.kt"
+replace_once(fasa, r"""
+        viewModel.getAllApps().observe(this) {
+
+            val appsList = it as ArrayList<FreeFormAppsEntity>
+
+            if (firstInit) {
+                //删除已经卸载的app
+                val noInstallAppsList = ArrayList<FreeFormAppsEntity>()
+                appsList.forEach { entity ->
+                    if (entity.userId == 0) {
+                        if (!PackageUtils.hasInstallThisPackage(entity.packageName, packageManager)) {
+                            noInstallAppsList.add(entity)
+                        }
+                    } else {
+                        val userHandle = if (userHandleMap.containsKey(entity.userId)) userHandleMap[entity.userId]!! else userHandleMap[0]!!
+                        if (!PackageUtils.hasInstallThisPackageWithUserId(entity.packageName, launcherApps, userHandle)) {
+                            noInstallAppsList.add(entity)
+                        }
+                    }
+                }
+                viewModel.deleteNotInstall(noInstallAppsList)
+                //有需要删除的应用时不加载，等删除后再加载
+                if (noInstallAppsList.size == 0) {
+""", r"""
+        viewModel.getAllApps().observe(this) { list ->
+
+            val appsList = ArrayList(list.orEmpty())
+
+            if (firstInit) {
+                val noInstallAppsList = ArrayList<FreeFormAppsEntity>()
+                appsList.forEach { entity ->
+                    if (entity.userId == 0) {
+                        if (!PackageUtils.hasInstallThisPackage(entity.packageName, packageManager)) {
+                            noInstallAppsList.add(entity)
+                        }
+                    } else {
+                        val userHandle = userHandleMap[entity.userId] ?: userHandleMap[0]
+                        if (userHandle == null || !PackageUtils.hasInstallThisPackageWithUserId(entity.packageName, launcherApps, userHandle)) {
+                            noInstallAppsList.add(entity)
+                        }
+                    }
+                }
+                if (noInstallAppsList.isNotEmpty()) {
+                    viewModel.deleteNotInstall(noInstallAppsList)
+                } else {
+""", "safe sort activity")
+
+replace_once(
+    "app/src/main/java/com/sunshine/freeform/ui/floating_apps_sort/AppsSortRecyclerAdapter.kt",
+    r"""
+        //val applicationInfo = pm.getApplicationInfo(appsList[position].packageName, 0)
+        val userHandle = if (userHandleMap.containsKey(appsList[position].userId)) userHandleMap[appsList[position].userId]!! else userHandleMap[0]!!
+        val applicationInfo = launcherApps.getApplicationInfo(appsList[position].packageName, 0, userHandle)
+        Glide.with(context)
+            .load(applicationInfo.loadIcon(context.packageManager))
+            .transition(DrawableTransitionOptions.withCrossFade())
+            .into(holder.icon)
+        holder.name.text = getLabel(applicationInfo, appsList[position].userId)
+""",
+    r"""
+        val item = appsList[position]
+        try {
+            val userHandle = userHandleMap[item.userId] ?: userHandleMap[0] ?: return
+            val applicationInfo = launcherApps.getApplicationInfo(item.packageName, 0, userHandle)
+            Glide.with(context)
+                .load(applicationInfo.loadIcon(context.packageManager))
+                .transition(DrawableTransitionOptions.withCrossFade())
+                .into(holder.icon)
+            holder.name.text = getLabel(applicationInfo, item.userId)
+        } catch (_: Exception) {
+            holder.name.text = item.packageName
+        }
+""",
+    "null-safe AppsSortRecyclerAdapter"
+)
+
+write_file("app/src/main/java/com/sunshine/freeform/ui/main/MainActivity.kt", r"""
+package com.sunshine.freeform.ui.main
+
+import android.os.Bundle
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import androidx.fragment.app.Fragment
+import androidx.viewpager2.adapter.FragmentStateAdapter
+import androidx.viewpager2.widget.ViewPager2
+import com.sunshine.freeform.R
+import com.sunshine.freeform.databinding.ActivityMainBinding
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityMainBinding
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        super.onCreate(savedInstanceState)
+
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        setSupportActionBar(binding.toolbar)
+
+        binding.viewPager.apply {
+            adapter = object : FragmentStateAdapter(this@MainActivity) {
+                override fun getItemCount(): Int = 2
+
+                override fun createFragment(position: Int): Fragment {
+                    return when (position) {
+                        0 -> HomeFragment()
+                        else -> SettingFragment()
+                    }
+                }
+            }
+            registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+                override fun onPageSelected(position: Int) {
+                    super.onPageSelected(position)
+                    binding.navView.menu.getItem(position).isChecked = true
+                }
+            })
+            isUserInputEnabled = false
+            offscreenPageLimit = 2
+        }
+
+        binding.navView.setOnItemSelectedListener {
+            when (it.itemId) {
+                R.id.navigation_home -> binding.viewPager.currentItem = 0
+                else -> binding.viewPager.currentItem = 1
+            }
+            true
+        }
+    }
+
+    fun changeToSetting() {
+        binding.viewPager.currentItem = 1
+    }
+}
+""")
+
+replace_once(
+    "app/src/main/java/com/sunshine/freeform/ui/main/SettingFragment.kt",
+    r"""
+                    setPositiveButton(getString(R.string.done)) {dialog, _ ->
+                        if (!editText.text.isNullOrBlank()) {
+                            val newValue = editText.text!!.toString().toInt()
+                            if (newValue >= -500 && newValue <= 500) {
+                                (preference as SeekBarPreference).value = newValue
+                            }
+                        }
+                    }
+""",
+    r"""
+                    setPositiveButton(getString(R.string.done)) { _, _ ->
+                        val newValue = editText.text?.toString()?.trim()?.toIntOrNull()
+                        if (newValue != null && newValue in -500..500) {
+                            (preference as SeekBarPreference).value = newValue
+                        }
+                    }
+""",
+    "safe toIntOrNull"
+)
+
+write_file("app/src/main/java/com/sunshine/freeform/ui/splash/SplashActivity.kt", r"""
+package com.sunshine.freeform.ui.splash
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.os.Bundle
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.sunshine.freeform.R
+import com.sunshine.freeform.app.MiFreeform
+import com.sunshine.freeform.databinding.ActivitySplashBinding
+import com.sunshine.freeform.service.ForegroundService
+import com.sunshine.freeform.service.KeepAliveService
+import com.sunshine.freeform.ui.main.MainActivity
+import com.sunshine.freeform.ui.permission.PermissionActivity
+import com.sunshine.freeform.utils.PermissionUtils
+import com.sunshine.freeform.utils.ServiceUtils
+import com.tencent.bugly.crashreport.CrashReport
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@SuppressLint("CustomSplashScreen")
+class SplashActivity : AppCompatActivity() {
+
+    private lateinit var viewModel: SplashViewModel
+    private lateinit var binding: ActivitySplashBinding
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivitySplashBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+        viewModel = ViewModelProvider(this)[SplashViewModel::class.java]
+
+        if (viewModel.getIntSp("version_privacy", -1) < MiFreeform.VERSION_PRIVACY) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle(getString(R.string.privacy_title))
+                .setMessage(getString(R.string.privacy_message))
+                .setPositiveButton(getString(R.string.agree)) { _, _ ->
+                    viewModel.putIntSp("version_privacy", MiFreeform.VERSION_PRIVACY)
+                    CrashReport.initCrashReport(applicationContext)
+                    toCheckPermission()
+                }
+                .setNegativeButton(getString(R.string.reject)) { _, _ ->
+                    finish()
+                }
+                .setCancelable(false)
+                .create().show()
+        } else {
+            toCheckPermission()
+        }
+    }
+
+    private fun toCheckPermission() {
+        if (checkPermission()) {
+            showMain()
+        } else {
+            showPermission()
+        }
+    }
+
+    private fun checkPermission(): Boolean {
+        when (viewModel.getIntSp("service_type", KeepAliveService.SERVICE_TYPE)) {
+            ForegroundService.SERVICE_TYPE -> {
+                if (!ServiceUtils.isServiceWork(this, "com.sunshine.freeform.service.ForegroundService")) {
+                    startForegroundService(Intent(this, ForegroundService::class.java))
+                }
+            }
+        }
+        return PermissionUtils.checkOverlayPermission(this)
+    }
+
+    private fun showMain() {
+        lifecycleScope.launch {
+            delay(500)
+            val intent = Intent(this@SplashActivity, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (viewModel.getBooleanSp("hide_from_recent", false)) {
+                    addFlags(Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
+                }
+            }
+            startActivity(intent)
+            finish()
+        }
+    }
+
+    private fun showPermission() {
+        lifecycleScope.launch {
+            delay(500)
+            startActivity(Intent(this@SplashActivity, PermissionActivity::class.java))
+            finish()
+        }
+    }
+}
+""")
+
+write_file("app/src/main/java/com/sunshine/freeform/ui/guide/FirstFragment.kt", r"""
+package com.sunshine.freeform.ui.guide
+
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.view.animation.AnimationUtils
+import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
+import androidx.navigation.fragment.findNavController
+import com.sunshine.freeform.R
+import com.sunshine.freeform.databinding.FragmentGuideFirstBinding
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+class FirstFragment : Fragment() {
+    private lateinit var binding: FragmentGuideFirstBinding
+
+    override fun onCreateView(
+        inflater: LayoutInflater, container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        binding = FragmentGuideFirstBinding.bind(inflater.inflate(R.layout.fragment_guide_first, container, false))
+        return binding.root
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+
+        binding.textViewHello.startAnimation(AnimationUtils.loadAnimation(requireContext(), R.anim.text_fade_in))
+        binding.textViewWelcome.startAnimation(AnimationUtils.loadAnimation(requireContext(), R.anim.text_fade_in))
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            delay(1000)
+            binding.buttonNext.animate().alpha(1f).setDuration(750L).start()
+            binding.buttonNext.setOnClickListener {
+                findNavController().navigate(R.id.action_first_to_second)
+            }
+        }
+    }
+}
+""")
+
+write_file("app/src/main/java/com/sunshine/freeform/ui/guide/SecondFragment.kt", r"""
+package com.sunshine.freeform.ui.guide
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.view.animation.AnimationUtils
+import android.widget.Toast
+import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.snackbar.Snackbar
+import com.sunshine.freeform.R
+import com.sunshine.freeform.app.MiFreeform
+import com.sunshine.freeform.databinding.FragmentGuideSecondBinding
+import com.sunshine.freeform.ui.freeform.FreeformConfig
+import com.sunshine.freeform.ui.splash.SplashActivity
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+class SecondFragment : Fragment() {
+    private lateinit var binding: FragmentGuideSecondBinding
+
+    private var freeformStudyView: FreeformStudyViewNew? = null
+    private var stepADone = false
+    private var stepBDone = false
+
+    override fun onCreateView(
+        inflater: LayoutInflater, container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        binding = FragmentGuideSecondBinding.bind(inflater.inflate(R.layout.fragment_guide_second, container, false))
+        return binding.root
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+
+        val sp = requireActivity().getSharedPreferences(MiFreeform.APP_SETTINGS_NAME, Context.MODE_PRIVATE)
+
+        binding.fab.setOnClickListener {
+            if (stepADone && stepBDone) {
+                sp.edit().putInt("version", MiFreeform.VERSION).apply()
+                startActivity(Intent(requireActivity(), SplashActivity::class.java))
+                requireActivity().finish()
+            } else {
+                Snackbar
+                    .make(binding.root, getString(R.string.no_step_done), Snackbar.LENGTH_SHORT)
+                    .setAnchorView(binding.fab)
+                    .show()
+            }
+        }
+
+        binding.textViewGuideA.startAnimation(AnimationUtils.loadAnimation(requireContext(), R.anim.text_fade_in))
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            delay(1000)
+            binding.buttonStepA.animate().alpha(1f).setDuration(750L).start()
+            binding.buttonStepB.animate().alpha(1f).setDuration(750L).start()
+
+            binding.buttonStepA.setOnClickListener {
+                binding.textViewStepA.visibility = View.VISIBLE
+                binding.buttonStepA.isEnabled = false
+                stepADone = true
+            }
+
+            binding.buttonStepB.setOnClickListener {
+                MaterialAlertDialogBuilder(requireContext()).apply {
+                    setTitle(getString(R.string.warn))
+                    setMessage(getString(R.string.step_b_warn))
+                    setPositiveButton(getString(R.string.to_read_step_a)) { _, _ -> }
+                    setNegativeButton(getString(R.string.start_step_b)) { _, _ ->
+                        if (freeformStudyView == null || callback == null) {
+                            initFreeformStudyView()
+                        }
+                        freeformStudyView?.showWindow()
+                        binding.buttonStepB.isEnabled = false
+                    }
+                    create().show()
+                }
+            }
+        }
+    }
+
+    private fun initFreeformStudyView() {
+        try {
+            freeformStudyView = FreeformStudyViewNew(
+                FreeformConfig(
+                    useCustomConfig = false,
+                    packageName = requireContext().packageName,
+                    activityName = "${requireContext().packageName}.ui.guide.GuideStudyActivity",
+                    userId = 0
+                ),
+                requireContext(),
+                object : FreeformStudyViewNew.Callback {
+                    override fun onMoveClick() { GuideStudyActivity.callback?.onMoveClick() }
+                    override fun onCloseClick() { GuideStudyActivity.callback?.onCloseClick() }
+                    override fun onBackClick() { GuideStudyActivity.callback?.onBackClick() }
+                    override fun onToBackStageClick() { GuideStudyActivity.callback?.onToBackStageClick() }
+                    override fun onToFullClick() { GuideStudyActivity.callback?.onToFullClick() }
+                    override fun onScaleClick() { GuideStudyActivity.callback?.onScaleClick() }
+                    override fun onSuccess() { stepBDone = true }
+                }
+            )
+        } catch (e: Exception) {
+            Toast.makeText(requireContext(), "$e", Toast.LENGTH_SHORT).show()
+        }
+
+        callback = object : FreeformStudyViewNew.Callback {
+            override fun onMoveClick() { freeformStudyView?.setCanBack() }
+            override fun onCloseClick() { freeformStudyView?.setCanToFullScreen() }
+            override fun onBackClick() { freeformStudyView?.setCanClose() }
+            override fun onToBackStageClick() { freeformStudyView?.setCanScale() }
+            override fun onToFullClick() { freeformStudyView?.setCanToBackStage() }
+            override fun onScaleClick() { freeformStudyView?.setGuideSuccess() }
+            override fun onSuccess() { freeformStudyView?.setCanMove() }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        freeformStudyView?.destroy()
+        callback = null
+        binding.buttonStepB.isEnabled = true
+    }
+
+    companion object {
+        var callback: FreeformStudyViewNew.Callback? = null
+    }
+}
+""")
+
+# 13. Hooks Xposed
+write_file("app/src/main/java/com/sunshine/freeform/hook/HookLauncher.kt", r"""
+package com.sunshine.freeform.hook
+
+import android.app.Application
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import com.sunshine.freeform.R
+import com.sunshine.freeform.app.MiFreeform
+import com.sunshine.freeform.hook.utils.XLog
+import de.robv.android.xposed.IXposedHookLoadPackage
+import de.robv.android.xposed.XC_MethodHook
+import de.robv.android.xposed.XposedBridge
+import de.robv.android.xposed.XposedHelpers
+import de.robv.android.xposed.callbacks.XC_LoadPackage
+
+class HookLauncher : IXposedHookLoadPackage {
+
+    private var mUserContext: Context? = null
+
+    override fun handleLoadPackage(param: XC_LoadPackage.LoadPackageParam) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            hookLauncherAfterQ(param.classLoader)
+        }
+    }
+
+    private fun hookLauncherAfterQ(classLoader: ClassLoader) {
+        val taskMenuViewClass = XposedHelpers.findClassIfExists(
+            "com.android.quickstep.views.TaskMenuView",
+            classLoader
+        ) ?: return
+
+        XposedBridge.hookAllMethods(
+            taskMenuViewClass,
+            "addMenuOptions",
+            object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    try {
+                        val taskMenuViewObj = param.thisObject as? ViewGroup ?: return
+                        val mOptionLayout = XposedHelpers.getObjectField(taskMenuViewObj, "mOptionLayout") as? LinearLayout ?: return
+
+                        val menuOptionView = LayoutInflater.from(getUserContext()).inflate(R.layout.task_view_menu_option, taskMenuViewObj, false)
+                        mOptionLayout.addView(menuOptionView)
+
+                        addFreeformFunctionAfterQ(taskMenuViewObj, menuOptionView)
+                    } catch (t: Throwable) {
+                        XLog.d("HookLauncher addMenuOptions $t")
+                    }
+                }
+            }
+        )
+    }
+
+    private fun addFreeformFunctionAfterQ(paramObj: Any, menuOptionView: View) {
+        try {
+            val taskView = XposedHelpers.getObjectField(paramObj, "mTaskView") as? FrameLayout ?: return
+            val taskObj = XposedHelpers.callMethod(taskView, "getTask") ?: return
+            val taskKeyObj = XposedHelpers.getObjectField(taskObj, "key") ?: return
+            val userId = XposedHelpers.getIntField(taskKeyObj, "userId")
+            val topComponent = XposedHelpers.callMethod(taskObj, "getTopComponent") as? ComponentName ?: return
+
+            menuOptionView.setOnClickListener {
+                val intent = Intent("com.sunshine.freeform.start_freeform").apply {
+                    setPackage("com.sunshine.freeform")
+                    putExtra("packageName", topComponent.packageName)
+                    putExtra("activityName", topComponent.className)
+                    putExtra("userId", userId)
+                }
+                taskView.context.sendBroadcast(intent)
+            }
+        } catch (t: Throwable) {
+            XLog.d("HookLauncher $t")
+        }
+    }
+
+    private fun getUserContext(): Context {
+        mUserContext?.let { return it }
+        val activityThread = Class.forName("android.app.ActivityThread")
+        val currentActivityThread = activityThread.getMethod("currentActivityThread").invoke(null)
+        val application = activityThread.getMethod("getApplication").invoke(currentActivityThread) as Application
+        val ctx = application.createPackageContext(MiFreeform.PACKAGE_NAME, Context.CONTEXT_INCLUDE_CODE or Context.CONTEXT_IGNORE_SECURITY)
+        mUserContext = ctx
+        return ctx
+    }
+}
+""")
+
+write_file("app/src/main/java/com/sunshine/freeform/hook/HookSystemUI.kt", r"""
+package com.sunshine.freeform.hook
+
+import android.os.Build
+import com.sunshine.freeform.hook.utils.XLog
+import de.robv.android.xposed.IXposedHookLoadPackage
+import de.robv.android.xposed.XC_MethodHook
+import de.robv.android.xposed.XposedBridge
+import de.robv.android.xposed.XposedHelpers
+import de.robv.android.xposed.callbacks.XC_LoadPackage
+
+class HookSystemUI : IXposedHookLoadPackage {
+    override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam?) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && lpparam?.packageName == "com.android.systemui") {
+            try {
+                val clazz = XposedHelpers.findClassIfExists("com.android.systemui.wm.DisplayLayout", lpparam.classLoader) ?: return
+                var lastObj: Any? = null
+                XposedBridge.hookAllMethods(clazz, "set", object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam?) {
+                        if (param != null && param.args.isNotEmpty()) {
+                            val obj = param.args[0]
+                            if (obj != null) {
+                                lastObj = obj
+                            } else if (lastObj != null) {
+                                param.args[0] = lastObj
+                            }
+                        }
+                    }
+                })
+            } catch (t: Throwable) {
+                XLog.d("HookSystemUI $t")
+            }
+        }
+    }
+}
+""")
+
+hf = "app/src/main/java/com/sunshine/freeform/hook/HookFramework.kt"
+replace_once(hf, r"""
+    private fun hookASSPreQ(classLoader: ClassLoader) {
+        //val classLoader = Thread.currentThread().contextClassLoader
+        val ass = XposedHelpers.findClass("com.android.server.am.ActivityStackSupervisor", classLoader)
+        XposedHelpers.findAndHookMethod(
+            ass,
+            "isCallerAllowedToLaunchOnDisplay",
+            Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+            ActivityInfo::class.java,
+            object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    param.result = true
+                    XLog.d("hook isCallerAllowedToLaunchOnDisplay success")
+                }
+            }
+        )
+    }
+
+    /**
+     * 10 11
+     */
+    private fun hookASS(classLoader: ClassLoader) {
+        //val classLoader = Thread.currentThread().contextClassLoader
+        val ass = XposedHelpers.findClass("com.android.server.wm.ActivityStackSupervisor", classLoader)
+        XposedHelpers.findAndHookMethod(
+            ass,
+            "isCallerAllowedToLaunchOnDisplay",
+            Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+            ActivityInfo::class.java,
+            object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    param.result = true
+                    XLog.d("hook isCallerAllowedToLaunchOnDisplay success")
+                }
+            }
+        )
+    }
+
+    /**
+     * 12 别找了，logcat突然没有这个报错了，可能要换hook点了，明明前几天还有
+     */
+    private fun hookATS(classLoader: ClassLoader) {
+        //val classLoader = Thread.currentThread().contextClassLoader
+        val ats = XposedHelpers.findClass("com.android.server.wm.ActivityTaskSupervisor", classLoader)
+        XposedHelpers.findAndHookMethod(
+            ats,
+            "isCallerAllowedToLaunchOnDisplay",
+            Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+            ActivityInfo::class.java,
+            object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    param.result = true
+                    XLog.d("hook isCallerAllowedToLaunchOnDisplay success")
+                }
+            }
+        )
+    }
+""", r"""
+    private fun hookASSPreQ(classLoader: ClassLoader) {
+        try {
+            val ass = XposedHelpers.findClassIfExists("com.android.server.am.ActivityStackSupervisor", classLoader) ?: return
+            XposedHelpers.findAndHookMethod(
+                ass,
+                "isCallerAllowedToLaunchOnDisplay",
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+                ActivityInfo::class.java,
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        param.result = true
+                        XLog.d("hook isCallerAllowedToLaunchOnDisplay success")
+                    }
+                }
+            )
+        } catch (t: Throwable) {
+            XLog.d("hookASSPreQ failed: $t")
+        }
+    }
+
+    private fun hookASS(classLoader: ClassLoader) {
+        try {
+            val ass = XposedHelpers.findClassIfExists("com.android.server.wm.ActivityStackSupervisor", classLoader) ?: return
+            XposedHelpers.findAndHookMethod(
+                ass,
+                "isCallerAllowedToLaunchOnDisplay",
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+                ActivityInfo::class.java,
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        param.result = true
+                        XLog.d("hook isCallerAllowedToLaunchOnDisplay success")
+                    }
+                }
+            )
+        } catch (t: Throwable) {
+            XLog.d("hookASS failed: $t")
+        }
+    }
+
+    private fun hookATS(classLoader: ClassLoader) {
+        try {
+            val ats = XposedHelpers.findClassIfExists("com.android.server.wm.ActivityTaskSupervisor", classLoader) ?: return
+            XposedHelpers.findAndHookMethod(
+                ats,
+                "isCallerAllowedToLaunchOnDisplay",
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+                ActivityInfo::class.java,
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        param.result = true
+                        XLog.d("hook isCallerAllowedToLaunchOnDisplay success")
+                    }
+                }
+            )
+        } catch (t: Throwable) {
+            XLog.d("hookATS failed: $t")
+        }
+    }
+""", "safe findClassIfExists")
+
+replace_once(hf, r"""
+    override fun handleLoadPackage(p0: XC_LoadPackage.LoadPackageParam) {
+        if (p0.packageName == "android") {
+            val classLoader = p0.classLoader
+
+            when (Build.VERSION.SDK_INT) {
+                Build.VERSION_CODES.S, Build.VERSION_CODES.S_V2, 33 -> {
+                    XLog.d("hook on Android 12 12L 13")
+                    hookATS(classLoader)
+                }
+                Build.VERSION_CODES.R -> {
+                    XLog.d("hook on Android 11")
+                    hookASS(classLoader)
+                }
+                Build.VERSION_CODES.Q -> {
+                    XLog.d("hook on Android 10")
+                    hookASS(classLoader)
+                }
+                Build.VERSION_CODES.P, Build.VERSION_CODES.O_MR1, Build.VERSION_CODES.O -> {
+                    XLog.d("hook on Android 9 8.1 8")
+                    hookASSPreQ(classLoader)
+                }
+            }
+        }
+    }
+""", r"""
+    override fun handleLoadPackage(p0: XC_LoadPackage.LoadPackageParam) {
+        if (p0.packageName == "android") {
+            val classLoader = p0.classLoader
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                    XLog.d("hook on Android 12+ (API ${Build.VERSION.SDK_INT})")
+                    hookATS(classLoader)
+                }
+                Build.VERSION.SDK_INT == Build.VERSION_CODES.R || Build.VERSION.SDK_INT == Build.VERSION_CODES.Q -> {
+                    XLog.d("hook on Android 10/11")
+                    hookASS(classLoader)
+                }
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> {
+                    XLog.d("hook on Android 8-9")
+                    hookASSPreQ(classLoader)
+                }
+            }
+        }
+    }
+""", "Android 12-16+ range")
+
+print("\n" + "=" * 50)
+print(f"Archivos actualizados: {len(updated_files)}")
+print(f"Respaldo guardado en : {BACKUP_DIR}")
+if errors:
+    print(f"ERRORES ({len(errors)}):")
+    for err in errors:
+        print("  -", err)
+    sys.exit(2)
+else:
+    print("Comprobacion de script: 0 errores.")
+```
+
+---
+
+### Comprobación de errores tras preparar el script
+
+* **Compatibilidad con `Mi-Freeform-2.5.18` original:** cada bloque `old` en `replace_once(...)` ha sido cotejado línea por línea con los archivos originales que pegaste al inicio (incluyendo comentarios en chino e indentación exacta). Además, se abre con codificación `utf-8` normalizando saltos de línea CRLF/LF para que funcione igual en Windows que en Linux/macOS.
+* **Protección contra pérdida de datos:** si algún bloque no coincidiera (por ejemplo, si ya habías editado manualmente ese archivo), el script lo reporta sin tocar ese bloque y conserva las copias originales en `.backup_2.5.18/`.
+* **Validación final pendiente:** una vez ejecutado el script, corre `./gradlew assembleDebug` (o **Build > Make Project** en Android Studio) para confirmar la compilación completa contra tu `AndroidManifest.xml` y tus recursos `res/`. Si aparece algún aviso de compilación, pégame el error de Gradle y lo ajusto enseguida.

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="skindows_cobalt">#2563EB</color>
+    <color name="skindows_cyan">#06B6D4</color>
+    <color name="skindows_slate_dark">#0B1220</color>
+    <color name="skindows_surface_light">#F8FAFC</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>

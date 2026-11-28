@@ -1,0 +1,42 @@
+<resources>
+    <string name="app_name">Skindows</string>
+    <string name="skindows_subtitle">Lanzador y gestor Freeform nativo</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Inicio</string>
+    <string name="nav_apps">Aplicaciones</string>
+    <string name="nav_windows">Ventanas</string>
+    <string name="nav_profiles">Perfiles</string>
+    <string name="nav_diagnostics">Diagnóstico</string>
+    <string name="nav_settings">Configuración</string>
+
+    <!-- Quick Settings Tile -->
+    <string name="tile_label">Ventana Skindows</string>
+
+    <!-- Notifications & Services -->
+    <string name="fgs_channel_name">Servicio de ventanas Skindows</string>
+    <string name="fgs_notification_title">Skindows activo</string>
+    <string name="fgs_notification_text">Barra superior vinculada, burbujas y gestos en espera.</string>
+    <string name="fgs_action_open_picker">Abrir selector</string>
+    <string name="fgs_action_recent_windows">Ventanas</string>
+
+    <string name="notif_freeform_channel_name">Notificaciones en Freeform</string>
+    <string name="notif_open_in_skindows">Abrir en Skindows</string>
+
+    <!-- Accessibility -->
+    <string name="accessibility_service_label">Skindows — Detector de pantalla completa y gestos</string>
+    <string name="accessibility_service_description">Detecta cambios de pantalla completa para ocultar temporalmente las burbujas o el botón lateral sin cerrar tus ventanas ni enviar datos fuera del dispositivo.</string>
+
+    <!-- Window & Overlay Controls -->
+    <string name="recent_windows_title">Centro Freeform</string>
+    <string name="app_picker_title">Abrir en Freeform</string>
+    <string name="link_router_title">Elegir cómo abrir el enlace</string>
+    <string name="open_normally">Abrir normalmente</string>
+    <string name="open_in_skindows">Abrir en Skindows</string>
+    <string name="all_apps">Todas las apps</string>
+    <string name="favorites">Favoritas</string>
+    <string name="minimized_running">Minimizada</string>
+    <string name="drop_to_hide_bubble">Suelta aquí para ocultar la burbuja</string>
+    <string name="overlay_permission_required">Se requiere permiso de superposición para mostrar la barra superior y las burbujas.</string>
+    <string name="shizuku_required_launch">Conecta y autoriza Shizuku/Sui para sincronizar la barra superior y recuperar tareas Freeform.</string>
+</resources>
