@@ -13,12 +13,20 @@ class ShortcutLaunchActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val pkg = intent?.getStringExtra(EXTRA_PACKAGE)?.trim()
-        val act = intent?.getStringExtra(EXTRA_ACTIVITY)?.trim()
-        val userId = intent?.getIntExtra(EXTRA_USER_ID, 0) ?: 0
+        val rawAct = intent?.getStringExtra(EXTRA_ACTIVITY)?.trim()
+        val userId = (intent?.getIntExtra(EXTRA_USER_ID, 0) ?: 0).coerceAtLeast(0)
 
-        if (pkg.isNullOrBlank()) {
+        if (pkg.isNullOrBlank() || !PACKAGE_REGEX.matches(pkg)) {
             finish()
             return
+        }
+        val act = when {
+            rawAct.isNullOrEmpty() -> null
+            ACTIVITY_REGEX.matches(rawAct) -> rawAct
+            else -> {
+                finish()
+                return
+            }
         }
 
         val app = application as SkindowsApplication
@@ -35,5 +43,7 @@ class ShortcutLaunchActivity : ComponentActivity() {
         const val EXTRA_PACKAGE = "skindows_pkg"
         const val EXTRA_ACTIVITY = "skindows_act"
         const val EXTRA_USER_ID = "skindows_user"
+        private val PACKAGE_REGEX = Regex("^[A-Za-z0-9._]+$")
+        private val ACTIVITY_REGEX = Regex("^[A-Za-z0-9._/\$]+$")
     }
 }

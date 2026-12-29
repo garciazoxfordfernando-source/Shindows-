@@ -11,20 +11,65 @@ import android.os.IBinder
 import android.view.Display
 import com.skindows.freeform.IControlService
 import com.skindows.freeform.bean.FreeformTaskInfo
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.io.ByteArrayOutputStream
+import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 @SuppressLint("PrivateApi", "DiscouragedPrivateApi")
 class ControlService : IControlService.Stub() {
 
+    @Volatile
     private var activityManagerObj: Any? = null
+    @Volatile
     private var activityTaskManagerObj: Any? = null
 
+    @Volatile
+    private var cachedAtmResizeThree: Method? = null
+    @Volatile
+    private var cachedAtmResizeTwo: Method? = null
+    @Volatile
+    private var cachedAtmGetTasksOne: Method? = null
+    @Volatile
+    private var cachedAtmGetTasksFour: Method? = null
+    @Volatile
+    private var cachedAmGetTasksOne: Method? = null
+    @Volatile
+    private var cachedAtmStartFromRecents: Method? = null
+    @Volatile
+    private var cachedAmStartFromRecents: Method? = null
+    @Volatile
+    private var cachedAmMoveTaskToFront: Method? = null
+    @Volatile
+    private var cachedAtmMoveToBack: Method? = null
+    @Volatile
+    private var cachedAmMoveToBack: Method? = null
+    @Volatile
+    private var cachedSetLaunchWindowingMode: Method? = null
+
+    @Volatile
+    private var cachedTaskDisplayIdField: Field? = null
+    @Volatile
+    private var cachedTaskUserIdField: Field? = null
+    @Volatile
+    private var cachedTaskIsVisibleField: Field? = null
+    @Volatile
+    private var cachedTaskConfigField: Field? = null
+    @Volatile
+    private var cachedWinConfigField: Field? = null
+    @Volatile
+    private var cachedGetWindowingMode: Method? = null
+    @Volatile
+    private var cachedGetBounds: Method? = null
+
+    @Volatile
     private var canGetTasks = false
+    @Volatile
     private var canResizeTask = false
+    @Volatile
     private var canStartFromRecents = false
+    @Volatile
     private var canMoveTaskToBack = false
 
     override fun init(): Boolean {
@@ -46,22 +91,81 @@ class ControlService : IControlService.Stub() {
                 }
             }
 
+            cacheReflectionHandles()
+
             val taskTarget = activityTaskManagerObj ?: activityManagerObj
-            canGetTasks = taskTarget?.javaClass?.methods?.any { it.name == "getTasks" } == true
-            canResizeTask = activityTaskManagerObj?.javaClass?.methods?.any {
-                it.name == "resizeTask" && it.parameterTypes.size >= 2
-            } == true
-            canStartFromRecents = (activityTaskManagerObj?.javaClass?.methods?.any {
-                it.name == "startActivityFromRecents"
-            } == true) || (activityManagerObj?.javaClass?.methods?.any {
-                it.name == "startActivityFromRecents" || it.name == "moveTaskToFront"
-            } == true)
-            canMoveTaskToBack = findMoveTaskToBackMethod(activityTaskManagerObj) != null ||
-                findMoveTaskToBackMethod(activityManagerObj) != null
+            canGetTasks = cachedAtmGetTasksOne != null || cachedAtmGetTasksFour != null || cachedAmGetTasksOne != null
+            canResizeTask = cachedAtmResizeThree != null || cachedAtmResizeTwo != null
+            canStartFromRecents = cachedAtmStartFromRecents != null ||
+                cachedAmStartFromRecents != null ||
+                cachedAmMoveTaskToFront != null
+            canMoveTaskToBack = cachedAtmMoveToBack != null || cachedAmMoveToBack != null
 
             taskTarget != null
         } catch (_: Throwable) {
             false
+        }
+    }
+
+    private fun cacheReflectionHandles() {
+        val atm = activityTaskManagerObj
+        val am = activityManagerObj
+
+        if (atm != null) {
+            val atmMethods = atm.javaClass.methods
+            cachedAtmResizeThree = atmMethods.firstOrNull { it.name == "resizeTask" && it.parameterTypes.size == 3 }
+            cachedAtmResizeTwo = atmMethods.firstOrNull { it.name == "resizeTask" && it.parameterTypes.size == 2 }
+            cachedAtmGetTasksOne = atmMethods.firstOrNull { it.name == "getTasks" && it.parameterTypes.size == 1 }
+            cachedAtmGetTasksFour = atmMethods.firstOrNull { it.name == "getTasks" && it.parameterTypes.size == 4 }
+            cachedAtmStartFromRecents = atmMethods.firstOrNull {
+                it.name == "startActivityFromRecents" && it.parameterTypes.size == 2
+            }
+            cachedAtmMoveToBack = findMoveTaskToBackMethod(atm)
+        } else {
+            cachedAtmResizeThree = null
+            cachedAtmResizeTwo = null
+            cachedAtmGetTasksOne = null
+            cachedAtmGetTasksFour = null
+            cachedAtmStartFromRecents = null
+            cachedAtmMoveToBack = null
+        }
+
+        if (am != null) {
+            val amMethods = am.javaClass.methods
+            cachedAmGetTasksOne = amMethods.firstOrNull { it.name == "getTasks" && it.parameterTypes.size == 1 }
+            cachedAmStartFromRecents = amMethods.firstOrNull {
+                it.name == "startActivityFromRecents" && it.parameterTypes.size == 2
+            }
+            cachedAmMoveTaskToFront = amMethods.firstOrNull {
+                it.name == "moveTaskToFront" && it.parameterTypes.size in 3..5
+            }
+            cachedAmMoveToBack = findMoveTaskToBackMethod(am)
+        } else {
+            cachedAmGetTasksOne = null
+            cachedAmStartFromRecents = null
+            cachedAmMoveTaskToFront = null
+            cachedAmMoveToBack = null
+        }
+
+        cachedSetLaunchWindowingMode = try {
+            ActivityOptions::class.java.getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)
+        } catch (_: Throwable) {
+            null
+        }
+
+        val taskClass = ActivityManager.RunningTaskInfo::class.java
+        cachedTaskDisplayIdField = findFieldOrNull(taskClass, "displayId")
+        cachedTaskUserIdField = findFieldOrNull(taskClass, "userId")
+        cachedTaskIsVisibleField = findFieldOrNull(taskClass, "isVisible")
+        cachedTaskConfigField = findFieldOrNull(taskClass, "configuration")
+        cachedWinConfigField = findFieldOrNull(Configuration::class.java, "windowConfiguration")
+    }
+
+    private fun findFieldOrNull(clazz: Class<*>, name: String): Field? {
+        return try {
+            clazz.getField(name)
+        } catch (_: Throwable) {
+            null
         }
     }
 
@@ -76,20 +180,37 @@ class ControlService : IControlService.Stub() {
         return "exit=$code\n$output"
     }
 
-    private fun runShellProcess(command: String): Pair<Int, String> {
+    internal fun runShellProcess(command: String): Pair<Int, String> {
         var process: Process? = null
         return try {
             process = ProcessBuilder("sh", "-c", command)
                 .redirectErrorStream(true)
                 .start()
+            val outputStream = ByteArrayOutputStream()
+            val readerThread = thread(start = true, isDaemon = true, name = "skindows-sh-reader") {
+                try {
+                    process.inputStream.use { input ->
+                        val buffer = ByteArray(4096)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            val remaining = MAX_SHELL_OUTPUT_BYTES - outputStream.size()
+                            if (remaining > 0) {
+                                outputStream.write(buffer, 0, minOf(read, remaining))
+                            }
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
+            }
             val finished = process.waitFor(8, TimeUnit.SECONDS)
             if (!finished) {
                 process.destroyForcibly()
+                readerThread.join(500L)
                 return -1 to "Timeout ejecutando comando"
             }
-            val reader = BufferedReader(InputStreamReader(process.inputStream))
-            val out = reader.use { it.readText() }
-            process.exitValue() to out
+            readerThread.join(1_000L)
+            process.exitValue() to outputStream.toString(Charsets.UTF_8.name())
         } catch (t: Throwable) {
             -1 to (t.message ?: "Error de shell")
         } finally {
@@ -125,16 +246,12 @@ class ControlService : IControlService.Stub() {
         if (atm != null) {
             try {
                 val rect = Rect(left, top, right, bottom)
-                val resizeThree = atm.javaClass.methods.firstOrNull {
-                    it.name == "resizeTask" && it.parameterTypes.size == 3
-                }
+                val resizeThree = cachedAtmResizeThree
                 if (resizeThree != null) {
                     resizeThree.invoke(atm, taskId, rect, 0)
                     return true
                 }
-                val resizeTwo = atm.javaClass.methods.firstOrNull {
-                    it.name == "resizeTask" && it.parameterTypes.size == 2
-                }
+                val resizeTwo = cachedAtmResizeTwo
                 if (resizeTwo != null) {
                     resizeTwo.invoke(atm, taskId, rect)
                     return true
@@ -156,12 +273,14 @@ class ControlService : IControlService.Stub() {
     override fun minimizeFreeformTask(taskId: Int): Int {
         if (taskId <= 0) return MINIMIZE_FAILED
 
-        val atmMethod = findMoveTaskToBackMethod(activityTaskManagerObj)
-        if (atmMethod != null && invokeMoveTaskToBack(activityTaskManagerObj!!, atmMethod, taskId)) {
+        val atm = activityTaskManagerObj
+        val atmMethod = cachedAtmMoveToBack
+        if (atm != null && atmMethod != null && invokeMoveTaskToBack(atm, atmMethod, taskId)) {
             return MINIMIZE_DIRECT
         }
-        val amMethod = findMoveTaskToBackMethod(activityManagerObj)
-        if (amMethod != null && invokeMoveTaskToBack(activityManagerObj!!, amMethod, taskId)) {
+        val am = activityManagerObj
+        val amMethod = cachedAmMoveToBack
+        if (am != null && amMethod != null && invokeMoveTaskToBack(am, amMethod, taskId)) {
             return MINIMIZE_DIRECT
         }
 
@@ -183,11 +302,7 @@ class ControlService : IControlService.Stub() {
         if (taskId <= 0) return false
         val options = ActivityOptions.makeBasic()
         try {
-            val setMode = ActivityOptions::class.java.getMethod(
-                "setLaunchWindowingMode",
-                Int::class.javaPrimitiveType
-            )
-            setMode.invoke(options, FreeformTaskInfo.WINDOWING_MODE_FREEFORM)
+            cachedSetLaunchWindowingMode?.invoke(options, FreeformTaskInfo.WINDOWING_MODE_FREEFORM)
         } catch (_: Throwable) {
         }
         if (useBounds && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && right > left && bottom > top) {
@@ -196,45 +311,38 @@ class ControlService : IControlService.Stub() {
         val bundle = options.toBundle()
 
         val atm = activityTaskManagerObj
-        if (atm != null) {
+        val atmRecents = cachedAtmStartFromRecents
+        if (atm != null && atmRecents != null) {
             try {
-                val m = atm.javaClass.methods.firstOrNull {
-                    it.name == "startActivityFromRecents" && it.parameterTypes.size == 2
-                }
-                if (m != null) {
-                    val res = m.invoke(atm, taskId, bundle)
-                    if (res is Int && res >= 0) return true
-                    if (res == null) return true
-                }
+                val res = atmRecents.invoke(atm, taskId, bundle)
+                if (res is Int && res >= 0) return true
+                if (res == null) return true
             } catch (_: Throwable) {
             }
         }
 
         val am = activityManagerObj
         if (am != null) {
-            try {
-                val m = am.javaClass.methods.firstOrNull {
-                    it.name == "startActivityFromRecents" && it.parameterTypes.size == 2
-                }
-                if (m != null) {
-                    val res = m.invoke(am, taskId, bundle)
+            val amRecents = cachedAmStartFromRecents
+            if (amRecents != null) {
+                try {
+                    val res = amRecents.invoke(am, taskId, bundle)
                     if (res is Int && res >= 0) return true
+                } catch (_: Throwable) {
                 }
-            } catch (_: Throwable) {
             }
-            try {
-                val m = am.javaClass.methods.firstOrNull {
-                    it.name == "moveTaskToFront" && it.parameterTypes.size >= 4
-                }
-                if (m != null) {
-                    when (m.parameterTypes.size) {
-                        4 -> m.invoke(am, taskId, 0, bundle, "com.android.shell")
-                        5 -> m.invoke(am, null, "com.android.shell", taskId, 0, bundle)
-                        else -> m.invoke(am, taskId, 0, bundle)
+            val moveToFront = cachedAmMoveTaskToFront
+            if (moveToFront != null) {
+                try {
+                    when (moveToFront.parameterTypes.size) {
+                        3 -> moveToFront.invoke(am, taskId, 0, bundle)
+                        4 -> moveToFront.invoke(am, taskId, 0, bundle, "com.android.shell")
+                        5 -> moveToFront.invoke(am, null, "com.android.shell", taskId, 0, bundle)
+                        else -> return false
                     }
                     return true
+                } catch (_: Throwable) {
                 }
-            } catch (_: Throwable) {
             }
         }
 
@@ -252,27 +360,19 @@ class ControlService : IControlService.Stub() {
         try {
             val atm = activityTaskManagerObj
             if (atm != null) {
-                val m1 = atm.javaClass.methods.firstOrNull {
-                    it.name == "getTasks" && it.parameterTypes.size == 1
-                }
+                val m1 = cachedAtmGetTasksOne
                 if (m1 != null) {
                     return m1.invoke(atm, 40) as? List<ActivityManager.RunningTaskInfo>
                 }
-                val m4 = atm.javaClass.methods.firstOrNull {
-                    it.name == "getTasks" && it.parameterTypes.size == 4
-                }
+                val m4 = cachedAtmGetTasksFour
                 if (m4 != null) {
                     return m4.invoke(atm, 40, false, false, Display.DEFAULT_DISPLAY) as? List<ActivityManager.RunningTaskInfo>
                 }
             }
             val am = activityManagerObj
-            if (am != null) {
-                val m = am.javaClass.methods.firstOrNull {
-                    it.name == "getTasks" && it.parameterTypes.size == 1
-                }
-                if (m != null) {
-                    return m.invoke(am, 40) as? List<ActivityManager.RunningTaskInfo>
-                }
+            val amGet = cachedAmGetTasksOne
+            if (am != null && amGet != null) {
+                return amGet.invoke(am, 40) as? List<ActivityManager.RunningTaskInfo>
             }
         } catch (_: Throwable) {
         }
@@ -290,32 +390,38 @@ class ControlService : IControlService.Stub() {
                 ?: ""
 
             val displayId = try {
-                task.javaClass.getField("displayId").getInt(task)
+                cachedTaskDisplayIdField?.getInt(task) ?: Display.DEFAULT_DISPLAY
             } catch (_: Throwable) {
                 Display.DEFAULT_DISPLAY
             }
 
             val userId = try {
-                task.javaClass.getField("userId").getInt(task)
+                cachedTaskUserIdField?.getInt(task) ?: 0
             } catch (_: Throwable) {
                 0
             }
 
             val isVisible = try {
-                task.javaClass.getField("isVisible").getBoolean(task)
+                cachedTaskIsVisibleField?.getBoolean(task) ?: true
             } catch (_: Throwable) {
                 true
             }
 
             val config = try {
-                task.javaClass.getField("configuration").get(task) as? Configuration
+                cachedTaskConfigField?.get(task) as? Configuration
             } catch (_: Throwable) {
                 null
             } ?: return null
 
-            val winConfig = config.javaClass.getField("windowConfiguration").get(config) ?: return null
-            val windowingMode = winConfig.javaClass.getMethod("getWindowingMode").invoke(winConfig) as? Int ?: 0
-            val bounds = winConfig.javaClass.getMethod("getBounds").invoke(winConfig) as? Rect ?: Rect()
+            val winConfig = cachedWinConfigField?.get(config) ?: return null
+            val getWinMode = cachedGetWindowingMode ?: winConfig.javaClass.getMethod("getWindowingMode").also {
+                cachedGetWindowingMode = it
+            }
+            val getBounds = cachedGetBounds ?: winConfig.javaClass.getMethod("getBounds").also {
+                cachedGetBounds = it
+            }
+            val windowingMode = getWinMode.invoke(winConfig) as? Int ?: 0
+            val bounds = getBounds.invoke(winConfig) as? Rect ?: Rect()
 
             FreeformTaskInfo(
                 taskId = taskId,
@@ -361,5 +467,6 @@ class ControlService : IControlService.Stub() {
         const val MINIMIZE_FAILED = 0
         const val MINIMIZE_DIRECT = 1
         const val MINIMIZE_HOME_FALLBACK = 2
+        private const val MAX_SHELL_OUTPUT_BYTES = 64 * 1024
     }
 }

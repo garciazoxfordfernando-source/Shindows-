@@ -20,10 +20,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.runBlocking
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
@@ -85,8 +85,20 @@ class FreeformWindowCoordinator(
 ) {
     private val managedWindows = ConcurrentHashMap<String, ManagedFreeformWindow>()
     private var syncJob: Job? = null
+    private var settingsObserverJob: Job? = null
+    @Volatile
+    private var cachedTeleportDragEnabled: Boolean = false
     @Volatile
     private var lastBoundsChangeMs: Long = 0L
+
+    private fun ensureSettingsObserverRunning() {
+        if (settingsObserverJob?.isActive == true) return
+        settingsObserverJob = scope.launch {
+            preferences.settingsFlow.collectLatest { settings ->
+                cachedTeleportDragEnabled = settings.experimentalTeleportDragEnabled
+            }
+        }
+    }
 
     fun registerLaunchedWindow(
         taskId: Int,
@@ -140,6 +152,7 @@ class FreeformWindowCoordinator(
         managedWindows[windowId] = managed
         windowRepository.register(managed)
 
+        ensureSettingsObserverRunning()
         if (showDragBar && Settings.canDrawOverlays(context)) {
             managed.attachDragBar()
         }
@@ -303,6 +316,8 @@ class FreeformWindowCoordinator(
         if (managedWindows.isEmpty()) {
             syncJob?.cancel()
             syncJob = null
+            settingsObserverJob?.cancel()
+            settingsObserverJob = null
         }
     }
 
@@ -312,6 +327,7 @@ class FreeformWindowCoordinator(
         private val bubbleSizeDp: Int,
         private val showDragBar: Boolean
     ) : WindowController {
+        private val stateLock = Any()
         @Volatile
         private var state: WindowState = initialState
         private var dragBar: FreeformDragBarView? = null
@@ -321,6 +337,7 @@ class FreeformWindowCoordinator(
         var isDragging: Boolean = false
             private set
         private var lastMoveDispatchMs = 0L
+        private var lastRepoPublishMs = 0L
         @Volatile
         private var moveInFlight = false
         private var missingPollCount = 0
@@ -329,19 +346,29 @@ class FreeformWindowCoordinator(
 
         override fun currentState(): WindowState = state
 
+        private fun updateWindowState(transform: (WindowState) -> WindowState): WindowState {
+            return synchronized(stateLock) {
+                val updated = transform(state)
+                state = updated
+                updated
+            }
+        }
+
         fun attachDragBar() {
-            if (state.isMinimized) return
+            if (currentState().isMinimized) return
+            val snapshot = currentState()
             if (dragBar == null) {
                 dragBar = FreeformDragBarView(
                     context = context,
                     windowId = windowId,
-                    appName = state.appName,
+                    appName = snapshot.appName,
                     appIcon = appIcon,
-                    initialWindowBounds = state.bounds,
+                    initialWindowBounds = snapshot.bounds,
                     wmController = wmController,
-                    isTeleportMode = { runBlocking(Dispatchers.IO) { preferences.current().experimentalTeleportDragEnabled } },
+                    isTeleportMode = { cachedTeleportDragEnabled },
                     onDragStart = {
-                        dragStartBounds = state.bounds
+                        dragStartBounds = currentState().bounds
+                        lastRepoPublishMs = 0L
                         isDragging = true
                     },
                     onDragBy = { dx, dy ->
@@ -353,22 +380,25 @@ class FreeformWindowCoordinator(
                 )
             }
             if (controlsView == null) {
+                val barHeightPx = dragBar?.barHeightPx
+                    ?: (38 * context.resources.displayMetrics.density.coerceAtLeast(1f)).roundToInt()
                 controlsView = FreeformWindowControlsView(
                     context = context,
                     windowId = windowId,
-                    taskId = state.taskId,
-                    initialWindowBounds = state.bounds,
+                    taskIdProvider = { currentState().taskId },
+                    dragBarHeightPx = barHeightPx,
+                    initialWindowBounds = snapshot.bounds,
                     wmController = wmController,
                     shizukuExecutor = shizukuExecutor,
                     scope = scope,
                     onMinimizeClick = { minimizeToBubble() },
-                    onBringToFront = { bringToFront() }
+                    onPrepareBack = { bringToFrontAndAwait() }
                 )
             }
             val attachedDrag = dragBar?.attach() == true
             val attachedControls = controlsView?.attach() == true
-            state = state.copy(isBarAttached = attachedDrag || attachedControls)
-            windowRepository.updateState(state)
+            val updated = updateWindowState { it.copy(isBarAttached = attachedDrag || attachedControls) }
+            windowRepository.updateState(updated)
         }
 
         private fun handleDragMove(dx: Int, dy: Int) {
@@ -378,17 +408,23 @@ class FreeformWindowCoordinator(
                 dragStartBounds.right + dx,
                 dragStartBounds.bottom + dy
             )
-            state = state.copy(
-                boundsLeft = targetRect.left,
-                boundsTop = targetRect.top,
-                boundsRight = targetRect.right,
-                boundsBottom = targetRect.bottom
-            )
+            val updated = updateWindowState {
+                it.copy(
+                    boundsLeft = targetRect.left,
+                    boundsTop = targetRect.top,
+                    boundsRight = targetRect.right,
+                    boundsBottom = targetRect.bottom
+                )
+            }
             controlsView?.syncToWindowBounds(targetRect)
-            windowRepository.updateState(state)
 
-            val taskId = state.taskId
             val now = timeMsProvider()
+            if (now - lastRepoPublishMs >= DRAG_REPO_PUBLISH_INTERVAL_MS) {
+                lastRepoPublishMs = now
+                windowRepository.updateState(updated)
+            }
+
+            val taskId = updated.taskId
             if (taskId > 0 && !moveInFlight && now - lastMoveDispatchMs >= DRAG_DISPATCH_THROTTLE_MS) {
                 lastMoveDispatchMs = now
                 moveInFlight = true
@@ -409,17 +445,19 @@ class FreeformWindowCoordinator(
                 dragStartBounds.right + dx,
                 dragStartBounds.bottom + dy
             )
-            state = state.copy(
-                boundsLeft = targetRect.left,
-                boundsTop = targetRect.top,
-                boundsRight = targetRect.right,
-                boundsBottom = targetRect.bottom
-            )
+            val updated = updateWindowState {
+                it.copy(
+                    boundsLeft = targetRect.left,
+                    boundsTop = targetRect.top,
+                    boundsRight = targetRect.right,
+                    boundsBottom = targetRect.bottom
+                )
+            }
             dragBar?.syncToWindowBounds(targetRect)
             controlsView?.syncToWindowBounds(targetRect)
-            windowRepository.updateState(state)
+            windowRepository.updateState(updated)
 
-            val taskId = state.taskId
+            val taskId = updated.taskId
             if (taskId > 0) {
                 scope.launch {
                     taskGateway.moveFreeformTask(taskId, targetRect)
@@ -435,58 +473,73 @@ class FreeformWindowCoordinator(
             val realRect = Rect(task.left, task.top, task.right, task.bottom)
             if (realRect.width() <= 0 || realRect.height() <= 0) return false
 
-            val boundsChanged = realRect != state.bounds
-            if (boundsChanged || state.displayId != task.displayId || !state.systemSynced) {
-                state = state.copy(
-                    displayId = task.displayId,
-                    boundsLeft = realRect.left,
-                    boundsTop = realRect.top,
-                    boundsRight = realRect.right,
-                    boundsBottom = realRect.bottom,
-                    systemSynced = true
-                )
+            val current = currentState()
+            val boundsChanged = realRect != current.bounds
+            if (boundsChanged || current.displayId != task.displayId || !current.systemSynced) {
+                val updated = updateWindowState {
+                    it.copy(
+                        displayId = task.displayId,
+                        boundsLeft = realRect.left,
+                        boundsTop = realRect.top,
+                        boundsRight = realRect.right,
+                        boundsBottom = realRect.bottom,
+                        systemSynced = true
+                    )
+                }
                 scope.launch(Dispatchers.Main.immediate) {
                     dragBar?.syncToWindowBounds(realRect)
                     controlsView?.syncToWindowBounds(realRect)
                 }
-                windowRepository.updateState(state)
+                windowRepository.updateState(updated)
             }
             return boundsChanged
         }
 
         fun applyDirectResizeBounds(targetRect: Rect) {
             if (targetRect.width() <= 0 || targetRect.height() <= 0) return
-            state = state.copy(
-                boundsLeft = targetRect.left,
-                boundsTop = targetRect.top,
-                boundsRight = targetRect.right,
-                boundsBottom = targetRect.bottom
-            )
+            val updated = updateWindowState {
+                it.copy(
+                    boundsLeft = targetRect.left,
+                    boundsTop = targetRect.top,
+                    boundsRight = targetRect.right,
+                    boundsBottom = targetRect.bottom
+                )
+            }
             scope.launch(Dispatchers.Main.immediate) {
                 dragBar?.syncToWindowBounds(targetRect)
                 controlsView?.syncToWindowBounds(targetRect)
             }
-            windowRepository.updateState(state)
+            windowRepository.updateState(updated)
         }
 
         fun recordMissingTaskPoll() {
             missingPollCount += 1
             if (missingPollCount >= MAX_MISSING_POLLS) {
-                logs.logInfo(TAG, "La tarea Freeform #${state.taskId} (${state.appName}) fue cerrada o movida por el sistema; retirando barra.")
+                val snap = currentState()
+                logs.logInfo(TAG, "La tarea Freeform #${snap.taskId} (${snap.appName}) fue cerrada o movida por el sistema; retirando barra.")
                 scope.launch(Dispatchers.Main.immediate) {
                     detachBarAndUntrack()
                 }
             }
         }
 
+        private suspend fun bringToFrontAndAwait(): Boolean {
+            val snap = currentState()
+            if (snap.isMinimized || snap.taskId <= 0) return false
+            windowRepository.markBroughtToFront(windowId)
+            val res = taskGateway.restoreTaskToFreeform(snap.taskId, snap.bounds)
+            return res is ShizukuResult.Success && res.data
+        }
+
         override fun bringToFront() {
-            if (state.isMinimized) {
+            val snap = currentState()
+            if (snap.isMinimized) {
                 restoreFromBubble()
                 return
             }
             windowRepository.markBroughtToFront(windowId)
-            val taskId = state.taskId
-            val savedBounds = state.bounds
+            val taskId = snap.taskId
+            val savedBounds = snap.bounds
             if (taskId > 0) {
                 scope.launch {
                     taskGateway.restoreTaskToFreeform(taskId, savedBounds)
@@ -495,12 +548,12 @@ class FreeformWindowCoordinator(
         }
 
         override fun minimizeToBubble() {
-            if (state.isMinimized) return
+            if (currentState().isMinimized) return
             dragBar?.detach()
             dragBar = null
             controlsView?.detach()
             controlsView = null
-            state = state.copy(isMinimized = true, isBarAttached = false)
+            val updated = updateWindowState { it.copy(isMinimized = true, isBarAttached = false) }
 
             val currentBubbleSize = bubbleSizeDp
             if (Settings.canDrawOverlays(context)) {
@@ -512,9 +565,9 @@ class FreeformWindowCoordinator(
                     onDismissBubbleOnly = { detachBarAndUntrack() }
                 )
             }
-            windowRepository.updateState(state)
+            windowRepository.updateState(updated)
 
-            val taskId = state.taskId
+            val taskId = updated.taskId
             if (taskId > 0) {
                 scope.launch {
                     val outcome = taskGateway.minimizeFreeformTask(taskId)
@@ -526,25 +579,27 @@ class FreeformWindowCoordinator(
                         MinimizeTaskOutcome.UNAVAILABLE_OR_REJECTED ->
                             "Burbuja activa; el dispositivo no permitió ocultar la tarea #$taskId directamente."
                     }
-                    state = state.copy(minimizeNote = note)
-                    windowRepository.updateState(state)
+                    val noted = updateWindowState { it.copy(minimizeNote = note) }
+                    windowRepository.updateState(noted)
                     logs.logInfo(TAG, "$windowId: $note")
                 }
             } else {
-                state = state.copy(
-                    minimizeNote = "Burbuja activa (sin Shizuku no hay taskId externo para ocultar automáticamente)."
-                )
-                windowRepository.updateState(state)
+                val noted = updateWindowState {
+                    it.copy(
+                        minimizeNote = "Burbuja activa (sin Shizuku no hay taskId externo para ocultar automáticamente)."
+                    )
+                }
+                windowRepository.updateState(noted)
             }
         }
 
         override fun restoreFromBubble() {
             bubbleManager.removeBubble(windowId)
-            state = state.copy(isMinimized = false, minimizeNote = null)
+            val restoredState = updateWindowState { it.copy(isMinimized = false, minimizeNote = null) }
             windowRepository.markBroughtToFront(windowId)
 
-            val taskId = state.taskId
-            val savedBounds = state.bounds
+            val taskId = restoredState.taskId
+            val savedBounds = restoredState.bounds
             scope.launch {
                 var restored = false
                 if (taskId > 0) {
@@ -552,15 +607,17 @@ class FreeformWindowCoordinator(
                     restored = res is ShizukuResult.Success && res.data
                 }
                 if (!restored) {
-                    fallbackLauncher(state.packageName, state.activityName, state.userId, savedBounds)
+                    fallbackLauncher(restoredState.packageName, restoredState.activityName, restoredState.userId, savedBounds)
                     delay(260L)
-                    val found = taskGateway.findFreeformTask(state.packageName, state.userId)
+                    val found = taskGateway.findFreeformTask(restoredState.packageName, restoredState.userId)
                     if (found != null) {
-                        state = state.copy(
-                            taskId = found.taskId,
-                            displayId = found.displayId,
-                            systemSynced = true
-                        )
+                        updateWindowState {
+                            it.copy(
+                                taskId = found.taskId,
+                                displayId = found.displayId,
+                                systemSynced = true
+                            )
+                        }
                     }
                 }
 
@@ -571,7 +628,7 @@ class FreeformWindowCoordinator(
                     }
                 }
                 ensureSyncLoopRunning()
-                windowRepository.updateState(state)
+                windowRepository.updateState(currentState())
             }
         }
 
@@ -602,6 +659,7 @@ class FreeformWindowCoordinator(
         private const val FAST_RESIZE_SYNC_INTERVAL_MS = 75L
         private const val ACTIVE_RESIZE_WINDOW_MS = 1200L
         private const val DRAG_DISPATCH_THROTTLE_MS = 20L
+        private const val DRAG_REPO_PUBLISH_INTERVAL_MS = 100L
         private const val MAX_MISSING_POLLS = 2
     }
 }

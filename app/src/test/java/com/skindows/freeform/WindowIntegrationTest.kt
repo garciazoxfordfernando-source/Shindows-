@@ -17,6 +17,7 @@ import com.skindows.freeform.diagnostics.LocalLogRepository
 import com.skindows.freeform.overlay.BubbleManager
 import com.skindows.freeform.overlay.ChooseAppFloatingView
 import com.skindows.freeform.overlay.FreeformDragBarView
+import com.skindows.freeform.overlay.FreeformWindowControlsView
 import com.skindows.freeform.repository.AppProfileRepository
 import com.skindows.freeform.shizuku.MinimizeTaskOutcome
 import com.skindows.freeform.shizuku.ShizukuCommandExecutor
@@ -562,6 +563,179 @@ class WindowIntegrationTest {
 
         controlCenter.destroy()
         coordinator.onWindowDetached(activeWin.windowId)
+    }
+
+    @Test
+    fun `drag bar samples teleport mode once per gesture instead of per move event`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val logs = LocalLogRepository()
+        val wmController = WindowManagerController(context, logs)
+        var teleportQueryCount = 0
+        var moveCallbacks = 0
+        var endCallbacks = 0
+
+        val bar = FreeformDragBarView(
+            context = context,
+            windowId = "ff-teleport-1",
+            appName = "Notas",
+            appIcon = null,
+            initialWindowBounds = Rect(100, 260, 700, 960),
+            wmController = wmController,
+            isTeleportMode = {
+                teleportQueryCount += 1
+                true
+            },
+            onDragStart = {},
+            onDragBy = { _, _ -> moveCallbacks += 1 },
+            onDragEnd = { _, _ -> endCallbacks += 1 }
+        )
+
+        val down = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_DOWN, 120f, 120f, 0)
+        val move1 = MotionEvent.obtain(0L, 16L, MotionEvent.ACTION_MOVE, 160f, 150f, 0)
+        val move2 = MotionEvent.obtain(0L, 32L, MotionEvent.ACTION_MOVE, 220f, 200f, 0)
+        val move3 = MotionEvent.obtain(0L, 48L, MotionEvent.ACTION_MOVE, 300f, 260f, 0)
+        val up = MotionEvent.obtain(0L, 64L, MotionEvent.ACTION_UP, 300f, 260f, 0)
+        bar.dragHandleRegion.dispatchTouchEvent(down)
+        bar.dragHandleRegion.dispatchTouchEvent(move1)
+        bar.dragHandleRegion.dispatchTouchEvent(move2)
+        bar.dragHandleRegion.dispatchTouchEvent(move3)
+        bar.dragHandleRegion.dispatchTouchEvent(up)
+        listOf(down, move1, move2, move3, up).forEach { it.recycle() }
+
+        assertEquals("isTeleportMode must be read exactly once on ACTION_DOWN", 1, teleportQueryCount)
+        assertEquals("Teleport mode must skip onDragBy during ACTION_MOVE", 0, moveCallbacks)
+        assertEquals(1, endCallbacks)
+    }
+
+    @Test
+    fun `floating controls sit cleanly outside drag bar and await onPrepareBack using live taskId`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val logs = LocalLogRepository()
+        val wmController = WindowManagerController(context, logs)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val shizukuManager = ShizukuManager(context, logs, scope)
+        val executor = ShizukuCommandExecutor(shizukuManager)
+
+        var currentTaskId = 0
+        var prepareBackCalls = 0
+        var minimizeCalls = 0
+        val dragBarHeightPx = 76 // 38dp @ xhdpi
+
+        val windowBounds = Rect(120, 260, 820, 1260)
+        val controls = FreeformWindowControlsView(
+            context = context,
+            windowId = "ff-controls-1",
+            taskIdProvider = { currentTaskId },
+            dragBarHeightPx = dragBarHeightPx,
+            initialWindowBounds = windowBounds,
+            wmController = wmController,
+            shizukuExecutor = executor,
+            scope = scope,
+            onMinimizeClick = { minimizeCalls += 1 },
+            onPrepareBack = {
+                prepareBackCalls += 1
+                false
+            }
+        )
+
+        val barTop = windowBounds.top - dragBarHeightPx
+        val controlsBottom = controls.layoutParams.y + controls.controlsHeightPx
+        assertTrue(
+            "Controls must sit above the drag bar without overlapping when headroom exists",
+            controlsBottom <= barTop
+        )
+
+        // When window moves near top edge, controls relocate beside right edge instead of overlapping bar
+        val nearTopBounds = Rect(120, 20, 820, 920)
+        controls.syncToWindowBounds(nearTopBounds)
+        assertTrue(
+            "Controls must avoid overlapping bar when placed near top screen edge",
+            controls.layoutParams.x >= nearTopBounds.right
+        )
+
+        // Back button does nothing when live taskId <= 0
+        controls.backButton.performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0, prepareBackCalls)
+
+        // Back button picks up updated live taskId dynamically and waits for onPrepareBack
+        currentTaskId = 55
+        controls.backButton.performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, prepareBackCalls)
+
+        // Minimize button routes directly to callback
+        controls.minimizeButton.performClick()
+        assertEquals(1, minimizeCalls)
+    }
+
+    @Test
+    fun `coordinator handles three simultaneous windows minimize restore and detach cleanly`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        ShadowSettings.setCanDrawOverlays(true)
+        val logs = LocalLogRepository()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val wmController = WindowManagerController(context, logs)
+        val repo = WindowRepository()
+        val bubbleManager = BubbleManager(context, wmController, logs)
+        val gateway = FakeFreeformTaskGateway()
+        val prefs = SkindowsPreferences(context)
+        val coordinator = FreeformWindowCoordinator(
+            context = context,
+            wmController = wmController,
+            taskGateway = gateway,
+            windowRepository = repo,
+            bubbleManager = bubbleManager,
+            preferences = prefs,
+            logs = logs,
+            scope = scope
+        )
+
+        val launchedIds = (1..3).map { idx ->
+            val taskId = 200 + idx
+            val task = FreeformTaskInfo(
+                taskId = taskId,
+                displayId = 0,
+                userId = 0,
+                packageName = "com.example.app$idx",
+                activityName = "com.example.app$idx.MainActivity",
+                left = 40 * idx,
+                top = 200 + 20 * idx,
+                right = 540 + 40 * idx,
+                bottom = 900 + 20 * idx,
+                windowingMode = FreeformTaskInfo.WINDOWING_MODE_FREEFORM,
+                isVisible = true
+            )
+            gateway.tasks[taskId] = task
+            coordinator.registerLaunchedWindow(
+                taskId = taskId,
+                displayId = 0,
+                packageName = task.packageName,
+                activityName = task.activityName,
+                appName = "App $idx",
+                userId = 0,
+                appIcon = null,
+                initialBounds = Rect(task.left, task.top, task.right, task.bottom),
+                supportsResizing = true,
+                launchMode = WindowLaunchMode.SHIZUKU_FREEFORM,
+                showDragBar = true,
+                bubbleSizeDp = 56
+            ).windowId
+        }
+
+        launchedIds.forEach { repo.getController(it)!!.minimizeToBubble() }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(3, bubbleManager.activeBubbleCount())
+
+        repo.getController(launchedIds[1])!!.restoreFromBubble()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, bubbleManager.activeBubbleCount())
+        assertFalse(repo.getController(launchedIds[1])!!.currentState().isMinimized)
+
+        launchedIds.forEach { repo.getController(it)!!.detachBarAndUntrack() }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0, bubbleManager.activeBubbleCount())
+        assertTrue(repo.windows.value.isEmpty())
     }
 
     private fun waitUntilMainIdle(timeoutMs: Long = 2_000L, condition: () -> Boolean) {

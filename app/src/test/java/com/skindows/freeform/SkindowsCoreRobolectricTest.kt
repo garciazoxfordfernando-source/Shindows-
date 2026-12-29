@@ -19,6 +19,7 @@ import com.skindows.freeform.database.MyDatabase
 import com.skindows.freeform.database.WindowProfileEntity
 import com.skindows.freeform.diagnostics.LocalLogRepository
 import com.skindows.freeform.receiver.StartFreeformReceiver
+import com.skindows.freeform.shizuku.ControlService
 import com.skindows.freeform.shizuku.ShizukuCommandExecutor
 import com.skindows.freeform.shizuku.ShizukuManager
 import com.skindows.freeform.shizuku.ShizukuWindowBridge
@@ -234,7 +235,32 @@ class SkindowsCoreRobolectricTest {
                 putExtra(StartFreeformReceiver.EXTRA_PACKAGE_NAME, "bad package; rm -rf")
             }
         )
+        receiver.onReceive(
+            context,
+            Intent("com.evil.WRONG_ACTION").apply {
+                putExtra(StartFreeformReceiver.EXTRA_PACKAGE_NAME, "com.android.settings")
+            }
+        )
+        receiver.onReceive(
+            context,
+            Intent(StartFreeformReceiver.ACTION_START_FREEFORM).apply {
+                putExtra(StartFreeformReceiver.EXTRA_PACKAGE_NAME, "com.android.settings")
+                putExtra(StartFreeformReceiver.EXTRA_ACTIVITY_NAME, "Main; reboot")
+            }
+        )
         receiver.onReceive(context, null)
+    }
+
+    @Test
+    fun `control service runShellProcess drains large stdout without deadlocking and caps output`() {
+        val service = ControlService()
+        val (exitCode, output) = service.runShellProcess("seq 1 25000")
+        assertEquals(0, exitCode)
+        assertTrue("Output must be non-empty", output.isNotEmpty())
+        assertTrue(
+            "Captured output must be capped at 64KB, actual=${output.toByteArray(Charsets.UTF_8).size}",
+            output.toByteArray(Charsets.UTF_8).size <= 64 * 1024
+        )
     }
 
     private class FakeWindowController(

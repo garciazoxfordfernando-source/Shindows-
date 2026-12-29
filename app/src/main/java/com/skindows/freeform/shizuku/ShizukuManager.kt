@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.DeadObjectException
 import android.os.RemoteException
+import android.os.SystemClock
 import com.example.BuildConfig
 import com.skindows.freeform.IControlService
 import com.skindows.freeform.diagnostics.LocalLogRepository
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import rikka.shizuku.Shizuku
 import rikka.sui.Sui
+import java.util.concurrent.atomic.AtomicBoolean
 
 class ShizukuManager(
     private val context: Context,
@@ -32,8 +34,16 @@ class ShizukuManager(
     @Volatile
     private var isInitialized = false
 
+    private val isBindingInFlight = AtomicBoolean(false)
+
+    @Volatile
+    private var cachedInstalledResult: Boolean = false
+    @Volatile
+    private var cachedInstalledTimestampMs: Long = 0L
+
     private val serviceConnection = ShizukuServiceConnection(
         onConnected = { service, initOk ->
+            isBindingInFlight.set(false)
             controlService = service
             if (initOk) {
                 logs.logInfo(TAG, "ControlService conectado e inicializado.")
@@ -46,6 +56,7 @@ class ShizukuManager(
             )
         },
         onDisconnected = { reason ->
+            isBindingInFlight.set(false)
             controlService = null
             logs.logWarn(TAG, "ControlService desconectado", reason)
             refreshState(isBinding = false, lastError = reason)
@@ -61,6 +72,7 @@ class ShizukuManager(
     }
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
+        isBindingInFlight.set(false)
         controlService = null
         logs.logWarn(TAG, "Binder Shizuku finalizado.")
         refreshState(isBinding = false, lastError = "El servicio Shizuku se detuvo.")
@@ -98,14 +110,21 @@ class ShizukuManager(
         refreshState()
     }
 
-    fun isShizukuAppInstalled(): Boolean {
+    fun isShizukuAppInstalled(forceRefresh: Boolean = false): Boolean {
         if (permissionManager.isSuiProvider() || permissionManager.isBinderAlive()) return true
-        return try {
+        val now = SystemClock.elapsedRealtime()
+        if (!forceRefresh && cachedInstalledTimestampMs > 0L && now - cachedInstalledTimestampMs < SHIZUKU_INSTALLED_CACHE_MS) {
+            return cachedInstalledResult
+        }
+        val installed = try {
             context.packageManager.getPackageInfo("moe.shizuku.privileged.api", 0)
             true
         } catch (_: Exception) {
             false
         }
+        cachedInstalledResult = installed
+        cachedInstalledTimestampMs = now
+        return installed
     }
 
     fun refreshState(
@@ -129,7 +148,7 @@ class ShizukuManager(
                 isSui = permissionManager.isSuiProvider(),
                 isBinderAlive = binderAlive,
                 isPermissionGranted = hasPerm,
-                isBindingControlService = isBinding && !serviceAlive,
+                isBindingControlService = (isBinding || isBindingInFlight.get()) && !serviceAlive,
                 isControlServiceReady = binderAlive && hasPerm && serviceAlive,
                 lastError = lastError
             )
@@ -155,12 +174,17 @@ class ShizukuManager(
     }
 
     fun bindControlService() {
+        if (!isBindingInFlight.compareAndSet(false, true)) {
+            return
+        }
         scope.launch(Dispatchers.IO) {
             if (!permissionManager.isBinderAlive()) {
+                isBindingInFlight.set(false)
                 refreshState(isBinding = false, lastError = "Shizuku no iniciado.")
                 return@launch
             }
             if (!permissionManager.hasPermission()) {
+                isBindingInFlight.set(false)
                 refreshState(isBinding = false, lastError = "Falta autorización de Shizuku.")
                 return@launch
             }
@@ -170,6 +194,7 @@ class ShizukuManager(
                 false
             }
             if (alreadyAlive) {
+                isBindingInFlight.set(false)
                 refreshState(isBinding = false, lastError = null)
                 return@launch
             }
@@ -178,6 +203,7 @@ class ShizukuManager(
             try {
                 Shizuku.bindUserService(serviceConnection.createUserServiceArgs(), serviceConnection)
             } catch (t: Throwable) {
+                isBindingInFlight.set(false)
                 logs.logError(TAG, "Fallo al enlazar ControlService", t)
                 refreshState(isBinding = false, lastError = t.message ?: "Error al enlazar ControlService")
             }
@@ -185,7 +211,13 @@ class ShizukuManager(
     }
 
     fun reconnect() {
+        try {
+            Shizuku.unbindUserService(serviceConnection.createUserServiceArgs(), serviceConnection, true)
+        } catch (_: Throwable) {
+        }
+        isBindingInFlight.set(false)
         controlService = null
+        cachedInstalledTimestampMs = 0L
         refreshState(isBinding = false, lastError = null)
         if (permissionManager.isBinderAlive() && permissionManager.hasPermission()) {
             bindControlService()
@@ -206,6 +238,7 @@ class ShizukuManager(
     fun handleBinderException(operation: String, throwable: Throwable) {
         when (throwable) {
             is DeadObjectException -> {
+                isBindingInFlight.set(false)
                 controlService = null
                 logs.logError(TAG, "DeadObjectException en $operation", throwable)
                 refreshState(lastError = "El proceso ControlService se cerró inesperadamente.")
@@ -234,11 +267,13 @@ class ShizukuManager(
         try {
             Shizuku.unbindUserService(serviceConnection.createUserServiceArgs(), serviceConnection, true)
         } catch (_: Throwable) {}
+        isBindingInFlight.set(false)
         controlService = null
         isInitialized = false
     }
 
     companion object {
         private const val TAG = "ShizukuManager"
+        private const val SHIZUKU_INSTALLED_CACHE_MS = 15_000L
     }
 }

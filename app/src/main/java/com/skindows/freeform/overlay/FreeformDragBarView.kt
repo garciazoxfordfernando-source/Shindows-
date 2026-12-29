@@ -292,6 +292,7 @@ class FreeformDragBarView(
         var lastDx = 0
         var lastDy = 0
         var dragging = false
+        var teleportForGesture = false
 
         dragHandleRegion.setOnTouchListener { _, event ->
             when (event.actionMasked) {
@@ -303,6 +304,7 @@ class FreeformDragBarView(
                     lastDx = 0
                     lastDy = 0
                     dragging = false
+                    teleportForGesture = isTeleportMode()
                     onDragStart()
                     true
                 }
@@ -317,7 +319,7 @@ class FreeformDragBarView(
                     layoutParams.x = startBarX + dx
                     layoutParams.y = startBarY + dy
                     wmController.updateOverlayView(rootContainer, layoutParams)
-                    if (!isTeleportMode()) {
+                    if (!teleportForGesture) {
                         onDragBy(dx, dy)
                     }
                     true
@@ -325,6 +327,7 @@ class FreeformDragBarView(
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     onDragEnd(lastDx, lastDy)
                     dragging = false
+                    teleportForGesture = false
                     true
                 }
                 else -> false

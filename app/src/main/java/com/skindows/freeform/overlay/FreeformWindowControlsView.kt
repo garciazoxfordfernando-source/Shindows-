@@ -26,19 +26,23 @@ import kotlin.math.roundToInt
 class FreeformWindowControlsView(
     private val context: Context,
     private val windowId: String,
-    private val taskId: Int,
+    private val taskIdProvider: () -> Int,
+    private val dragBarHeightPx: Int,
     initialWindowBounds: Rect,
     private val wmController: WindowManagerController,
     private val shizukuExecutor: ShizukuCommandExecutor?,
     private val scope: CoroutineScope,
     private val onMinimizeClick: () -> Unit,
-    private val onBringToFront: () -> Unit
+    private val onPrepareBack: suspend () -> Boolean
 ) {
     private val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
+    private val gapPx: Int = (4 * density).roundToInt()
     val controlsHeightPx: Int = (32 * density).roundToInt()
     val controlsWidthPx: Int = (74 * density).roundToInt()
 
     private val rootContainer: LinearLayout
+    internal val backButton: TextView
+    internal val minimizeButton: TextView
     val layoutParams: WindowManager.LayoutParams
 
     init {
@@ -58,7 +62,7 @@ class FreeformWindowControlsView(
         }
 
         // Back Button (←)
-        val backBtn = TextView(context).apply {
+        backButton = TextView(context).apply {
             text = "←"
             setTextColor(Color.parseColor("#BAE6FD"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -76,17 +80,19 @@ class FreeformWindowControlsView(
                 marginEnd = (3 * density).roundToInt()
             }
             setOnClickListener {
-                onBringToFront()
-                scope.launch(Dispatchers.IO) {
-                    if (taskId > 0) {
-                        shizukuExecutor?.exec("input keyevent KEYCODE_BACK")
+                val activeTaskId = taskIdProvider()
+                if (activeTaskId <= 0 || shizukuExecutor == null) return@setOnClickListener
+                scope.launch {
+                    val ready = onPrepareBack()
+                    if (ready && taskIdProvider() > 0) {
+                        shizukuExecutor.exec("input keyevent KEYCODE_BACK")
                     }
                 }
             }
         }
 
         // Minimize Button (Min)
-        val minBtn = TextView(context).apply {
+        minimizeButton = TextView(context).apply {
             text = "Min"
             setTextColor(Color.parseColor("#BAE6FD"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
@@ -106,11 +112,10 @@ class FreeformWindowControlsView(
             }
         }
 
-        rootContainer.addView(backBtn)
-        rootContainer.addView(minBtn)
+        rootContainer.addView(backButton)
+        rootContainer.addView(minimizeButton)
 
-        val targetX = (initialWindowBounds.right - controlsWidthPx - (6 * density).roundToInt()).coerceAtLeast(initialWindowBounds.left)
-        val targetY = (initialWindowBounds.top - controlsHeightPx - (6 * density).roundToInt()).coerceAtLeast(0)
+        val (targetX, targetY) = computePosition(initialWindowBounds)
 
         layoutParams = WindowManager.LayoutParams(
             controlsWidthPx,
@@ -127,11 +132,32 @@ class FreeformWindowControlsView(
         }
     }
 
+    /**
+     * Posiciona los controles flotantes fuera del área de la barra superior y del contenido de la app.
+     * Si hay espacio sobre la barra, se sitúan encima del borde derecho de la barra;
+     * en caso contrario, se acoplan junto al borde derecho de la ventana dentro de la pantalla.
+     */
+    private fun computePosition(windowBounds: Rect): Pair<Int, Int> {
+        val barTop = windowBounds.top - dragBarHeightPx
+        val aboveBarY = barTop - controlsHeightPx - gapPx
+        if (aboveBarY >= 0) {
+            val alignedRightX = (windowBounds.right - controlsWidthPx).coerceAtLeast(windowBounds.left)
+            return alignedRightX to aboveBarY
+        }
+        val screenW = context.resources.displayMetrics.widthPixels.coerceAtLeast(controlsWidthPx)
+        val besideRightX = windowBounds.right + gapPx
+        return if (besideRightX + controlsWidthPx <= screenW) {
+            besideRightX to windowBounds.top.coerceAtLeast(0)
+        } else {
+            val clampedRightX = (screenW - controlsWidthPx - gapPx).coerceAtLeast(0)
+            clampedRightX to (windowBounds.bottom + gapPx).coerceAtLeast(0)
+        }
+    }
+
     fun attach(): Boolean = wmController.addOverlayView(rootContainer, layoutParams)
 
     fun syncToWindowBounds(windowBounds: Rect) {
-        val targetX = (windowBounds.right - controlsWidthPx - (6 * density).roundToInt()).coerceAtLeast(windowBounds.left)
-        val targetY = (windowBounds.top - controlsHeightPx - (6 * density).roundToInt()).coerceAtLeast(0)
+        val (targetX, targetY) = computePosition(windowBounds)
         if (layoutParams.x == targetX && layoutParams.y == targetY) return
         layoutParams.x = targetX
         layoutParams.y = targetY

@@ -13,15 +13,20 @@ import kotlinx.coroutines.launch
 class StartFreeformReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent?) {
-        if (intent == null) return
+        if (intent == null || intent.action != ACTION_START_FREEFORM) return
         val packageName = intent.getStringExtra(EXTRA_PACKAGE_NAME)?.trim()
-        val activityName = intent.getStringExtra(EXTRA_ACTIVITY_NAME)?.trim()
+        val rawActivityName = intent.getStringExtra(EXTRA_ACTIVITY_NAME)?.trim()
         val userId = intent.getIntExtra(EXTRA_USER_ID, 0).coerceAtLeast(0)
         val rawUri = intent.getStringExtra(EXTRA_URI) ?: intent.getStringExtra(EXTRA_DEEPLINK)
         val action = intent.getStringExtra(EXTRA_ACTION)?.trim()
 
         if (packageName.isNullOrBlank() || !PACKAGE_REGEX.matches(packageName)) {
             return
+        }
+        val activityName = when {
+            rawActivityName.isNullOrEmpty() -> null
+            ACTIVITY_REGEX.matches(rawActivityName) -> rawActivityName
+            else -> return
         }
 
         val parsedUri = rawUri?.trim()?.takeIf { it.isNotEmpty() }?.let { candidate ->
@@ -60,6 +65,7 @@ class StartFreeformReceiver : BroadcastReceiver() {
         const val EXTRA_ACTION = "action"
 
         private val PACKAGE_REGEX = Regex("^[A-Za-z0-9._]+$")
+        private val ACTIVITY_REGEX = Regex("^[A-Za-z0-9._/\$]+$")
         private val ACTION_REGEX = Regex("^[A-Za-z0-9._]+$")
     }
 }

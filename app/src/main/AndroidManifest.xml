@@ -11,6 +11,10 @@
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
+    <permission
+        android:name="com.skindows.freeform.permission.START_FREEFORM"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.skindows.freeform.permission.START_FREEFORM" />
 
     <application
         android:name="com.skindows.freeform.core.SkindowsApplication"
@@ -39,7 +43,7 @@
         <activity
             android:name="com.skindows.freeform.ui.recent.RecentActivity"
             android:excludeFromRecents="true"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/recent_windows_title"
             android:taskAffinity=":recent"
             android:theme="@style/Theme.Skindows.Dialog" />
@@ -47,7 +51,7 @@
         <activity
             android:name="com.skindows.freeform.ui.floating.FloatingActivity"
             android:excludeFromRecents="true"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/app_picker_title"
             android:taskAffinity=":floating"
             android:theme="@style/Theme.Skindows.Dialog" />
@@ -147,7 +151,8 @@
         <receiver
             android:name="com.skindows.freeform.receiver.StartFreeformReceiver"
             android:enabled="true"
-            android:exported="true">
+            android:exported="true"
+            android:permission="com.skindows.freeform.permission.START_FREEFORM">
             <intent-filter>
                 <action android:name="com.skindows.freeform.start_freeform" />
             </intent-filter>

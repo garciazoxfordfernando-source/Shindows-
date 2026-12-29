@@ -4,13 +4,11 @@ import android.annotation.SuppressLint
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
-import android.os.Build
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
@@ -19,14 +17,12 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.TextView
-import androidx.core.content.ContextCompat
 import com.skindows.freeform.accessibility.EdgeGestureController
 import com.skindows.freeform.accessibility.GestureConfiguration
 import com.skindows.freeform.core.EdgeSide
 import com.skindows.freeform.core.SkindowsApplication
 import com.skindows.freeform.core.SkindowsSettings
 import com.skindows.freeform.overlay.ChooseAppFloatingView
-import com.skindows.freeform.receiver.StartFreeformReceiver
 import com.skindows.freeform.ui.floating.FloatingActivity
 import com.skindows.freeform.utils.PackageUtils
 import kotlinx.coroutines.CoroutineScope
@@ -48,10 +44,8 @@ class FloatingServiceHelper(
     private var isStarted = false
     private var settingsJob: Job? = null
     private var controlCenterJob: Job? = null
-    private var receiverRegistered = false
     private var displayListenerRegistered = false
 
-    private val startFreeformReceiver = StartFreeformReceiver()
     private val displayManager = service.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
     private var lastOrientation = service.resources.configuration.orientation
 
@@ -118,15 +112,6 @@ class FloatingServiceHelper(
     fun start() {
         if (isStarted) return
         isStarted = true
-
-        val filter = IntentFilter(StartFreeformReceiver.ACTION_START_FREEFORM)
-        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.RECEIVER_EXPORTED
-        } else {
-            0
-        }
-        ContextCompat.registerReceiver(service, startFreeformReceiver, filter, flags)
-        receiverRegistered = true
 
         displayManager.registerDisplayListener(displayListener, null)
         displayListenerRegistered = true
@@ -283,12 +268,6 @@ class FloatingServiceHelper(
         settingsJob?.cancel()
         controlCenterJob?.cancel()
         controlCenterJob = null
-        if (receiverRegistered) {
-            try {
-                service.unregisterReceiver(startFreeformReceiver)
-            } catch (_: Exception) {}
-            receiverRegistered = false
-        }
         if (displayListenerRegistered) {
             try {
                 displayManager.unregisterDisplayListener(displayListener)

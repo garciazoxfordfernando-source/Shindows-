@@ -310,7 +310,9 @@ class ChooseAppFloatingView(
                 }
                 updateWindowTabBadge()
                 updateCollapsedBadge()
-                if (activeTab == ControlTab.WINDOWS || activeTab == ControlTab.SIZES) {
+                if (!isPanelCollapsed && !isTemporarilyHidden &&
+                    (activeTab == ControlTab.WINDOWS || activeTab == ControlTab.SIZES)
+                ) {
                     renderActiveTab()
                 }
             }

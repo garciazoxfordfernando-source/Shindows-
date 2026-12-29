@@ -1,0 +1,150 @@
+name: Skindows Android CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JAVA_VERSION: "21"
+  ANDROID_PLATFORM: "platforms;android-36.1"
+  ANDROID_BUILD_TOOLS: "build-tools;36.0.0"
+  APK_PATH: "app/build/outputs/apk/debug/app-debug.apk"
+  CHECKSUM_PATH: "app/build/outputs/apk/debug/app-debug.apk.sha256"
+
+jobs:
+  build-and-test:
+    name: Build Debug (non-debuggable) & Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools ${{ env.ANDROID_PLATFORM }} ${{ env.ANDROID_BUILD_TOOLS }}"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Verify mandatory Debug (isDebuggable = false) configuration
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, sys
+
+          def extract_block(src: str, keyword: str) -> str:
+              m = re.search(rf"\b{re.escape(keyword)}\s*\{{", src)
+              if not m:
+                  return ""
+              depth = 1
+              i = m.end()
+              while i < len(src) and depth > 0:
+                  if src[i] == "{":
+                      depth += 1
+                  elif src[i] == "}":
+                      depth -= 1
+                  i += 1
+              return src[m.end():i - 1] if depth == 0 else ""
+
+          text = Path("app/build.gradle.kts").read_text(encoding="utf-8")
+          bt = extract_block(text, "buildTypes")
+          dbg = extract_block(bt, "debug")
+          if not dbg or not re.search(r"\bisDebuggable\s*=\s*false\b", dbg):
+              sys.exit("ERROR: debug buildType must explicitly set isDebuggable = false")
+          print("OK: debug buildType sets isDebuggable = false")
+          PY
+
+      - name: Prepare signing keystore (runner-only, never committed or uploaded)
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DEBUG_KEYSTORE_BASE64: ${{ github.event_name != 'pull_request' && secrets.DEBUG_KEYSTORE_BASE64 || '' }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ] && [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
+            echo "Restored debug.keystore from repository secret."
+          else
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 3650 \
+              -dname "CN=Android Debug,O=Android,C=US" > /dev/null 2>&1
+            echo "Generated ephemeral debug.keystore for CI build."
+          fi
+
+      - name: Ensure Gradle wrapper is executable
+        run: chmod +x gradlew
+
+      - name: Check dependencies resolve
+        run: ./gradlew --no-daemon :app:dependencies --configuration debugCompileClasspath > /dev/null
+
+      - name: Run unit tests (Robolectric)
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+
+      - name: Build Debug APK (isDebuggable = false)
+        run: ./gradlew --no-daemon :app:assembleDebug
+
+      - name: Verify APK contents and non-debuggable flag
+        run: |
+          test -f "$APK_PATH"
+          if unzip -l "$APK_PATH" | grep -iE '\.(jks|keystore)$|(^|/)\.env(\.|$)'; then
+            echo "ERROR: Sensitive file detected inside APK!" >&2
+            exit 1
+          fi
+          AAPT2="$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -name aapt2 | sort -V | tail -n1)"
+          if [ -n "$AAPT2" ]; then
+            if "$AAPT2" dump badging "$APK_PATH" | grep -q "application-debuggable"; then
+              echo "ERROR: APK is marked debuggable!" >&2
+              exit 1
+            fi
+            echo "OK: aapt2 confirms APK is NOT debuggable."
+          fi
+          sha256sum "$APK_PATH" > "$CHECKSUM_PATH"
+          ls -lh "$APK_PATH" "$CHECKSUM_PATH"
+
+      - name: Upload APK artifact and SHA-256 checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: skindows-debug-nondebuggable-${{ github.sha }}
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/app-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: skindows-unit-test-reports-${{ github.sha }}
+          path: |
+            app/build/test-results/testDebugUnitTest/
+            app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Clean temporary keystore
+        if: always()
+        run: rm -f debug.keystore

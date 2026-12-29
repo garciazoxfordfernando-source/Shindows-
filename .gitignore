@@ -15,4 +15,12 @@
 .cxx
 local.properties
 .env
+.env.*
+!.env.example
 debug.keystore
+*.keystore
+*.jks
+my-upload-key.jks
+*.apk
+*.aab
+/app/build
