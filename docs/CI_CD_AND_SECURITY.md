@@ -1,75 +1,125 @@
-# CI/CD, Publicación y Seguridad — Skindows
+# CI/CD, Publicación y Seguridad — Skindows (sin instalar Android SDK)
 
-## 1. Workflows de GitHub Actions
+Esta guía explica cómo compilar automáticamente los APKs **Debug (no depurable)** y **Release (firmado)** en GitHub Actions y cómo publicarlos en GitHub Releases **sin necesidad de instalar Android SDK en tu equipo**.
 
-### 1.1 Integración continua (`.github/workflows/ci.yml`)
-- **Disparadores:** `push` a `main`, `pull_request` hacia `main` y `workflow_dispatch`.
-- **Permisos:** `contents: read` (estrictamente solo lectura; nunca publica Releases).
-- **Entorno:** `ubuntu-latest`, Temurin JDK 21, Android SDK `platforms;android-36.1` y `build-tools;36.0.0`, caché mediante `gradle/actions/setup-gradle@v4`.
-- **Validaciones:**
-  1. Comprueba que `buildTypes.debug` en `app/build.gradle.kts` contiene `isDebuggable = false`.
-  2. Resuelve dependencias (`:app:dependencies --configuration debugCompileClasspath`).
-  3. Ejecuta pruebas unitarias Robolectric (`:app:testDebugUnitTest`).
-  4. Compila el APK (`:app:assembleDebug`).
-  5. Comprueba que el APK no contenga archivos `*.jks`, `*.keystore` ni `.env`.
-  6. Verifica mediante `aapt2 dump badging` que el APK **no** incluya la marca `application-debuggable`.
-  7. Genera archivo SHA-256.
-- **Artifacts publicados:**
-  - `skindows-debug-nondebuggable-<commit-sha>` (APK + `.sha256`, retención 14 días).
-  - `skindows-unit-test-reports-<commit-sha>` (reportes XML/HTML, retención 14 días, `if: always()`).
+> Consulta [docs/VERSIONING_STRATEGY.md](VERSIONING_STRATEGY.md) para el detalle del versionado automático, determinista y libre de duplicados.
 
-### 1.2 Publicación controlada (`.github/workflows/release.yml`)
-- **Disparadores:** tags semánticos `v*.*.*` (`push.tags`) o `workflow_dispatch` requiriendo `tag` exacto y `confirm_release = true`. Nunca se ejecuta en Pull Requests ni pushes normales a ramas.
-- **Permisos:** `contents: read` global; `contents: write` únicamente en el job `release`.
-- **Validación de tag:** regex `^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`. Marca `--prerelease` automáticamente si incluye sufijo (`-alpha`, `-beta`, `-rc`).
-- **Assets adjuntos al Release:**
-  - `Skindows-<tag>-debug-nondebuggable.apk`
-  - `Skindows-<tag>-debug-nondebuggable.apk.sha256`
-  - **Código fuente automático de GitHub:** GitHub adjunta `Source code (zip)` y `Source code (tar.gz)` para el commit exacto del tag.
-- **Exclusiones garantizadas:** el workflow limpia `debug.keystore` en un paso `if: always()` y nunca sube keystores, `.env` ni secretos.
+---
 
-## 2. Gestión de firma en CI/CD (`DEBUG_KEYSTORE_BASE64`)
+## 1. Configuración única en GitHub (sin Android SDK)
 
-`app/build.gradle.kts` referencia `${rootDir}/debug.keystore` en `signingConfigs.debugConfig`.
+### Paso 1: Crear tu keystore de Release (solo con `keytool` de JDK, sin Android SDK)
+`app/build.gradle.kts` exige `keyAlias = "upload"` para la firma `release`. Puedes generar el archivo `.jks` una sola vez en **cualquier terminal con Java (JDK 11/17/21)** o en **GitHub Codespaces** (navegador):
 
-- **Para mantener compatibilidad de actualización entre compilaciones de CI:**
-  1. En **Settings → Secrets and variables → Actions** del repositorio, crea el secreto `DEBUG_KEYSTORE_BASE64` con el contenido Base64 de tu `debug.keystore` (en una sola línea: `base64 -w 0 debug.keystore`).
-  2. El workflow restaura `debug.keystore` únicamente en eventos que **no** sean `pull_request`.
-  3. En `pull_request` (o si el secreto no está definido), genera un `debug.keystore` efímero solo durante la ejecución del job.
-- **Nota importante sobre `my-upload-key.jks`:**
-  - `signingConfigs.release` referencia `${rootDir}/my-upload-key.jks` (con contraseñas leídas desde `STORE_PASSWORD` y `KEY_PASSWORD`).
-  - Asegúrate de que `my-upload-key.jks` **nunca** se suba al repositorio ni a artifacts/releases.
-  - Si alguna vez se creó con datos de prueba o estuvo expuesto, genera y rota una clave de subida nueva antes de publicar en canales oficiales.
+```bash
+keytool -genkeypair -v \
+  -keystore skindows-release.jks \
+  -alias upload \
+  -keyalg RSA \
+  -keysize 2048 \
+  -validity 10000
+```
 
-## 3. Procedimiento para publicar una versión
+Convierte el keystore a Base64 en una sola línea (para pegarlo en GitHub Secrets):
 
-1. Asegúrate de que el commit en `main` haya pasado `Skindows Android CI`.
-2. Actualiza `versionCode` y `versionName` en `app/build.gradle.kts` si corresponde.
-3. Crea un tag semántico anotado desde el commit validado y súbelo (solo cuando quieras publicar):
-   ```bash
-   git tag -a v1.0.1 -m "Skindows v1.0.1"
-   git push origin v1.0.1
-   ```
-4. El workflow `Skindows Controlled Release` verificará el build `Debug (isDebuggable = false)`, ejecutará pruebas y publicará el Release con APK, SHA-256 y notas enlazando los archivos automáticos de código fuente.
+```bash
+# Linux / GitHub Codespaces / Git Bash
+base64 -w 0 skindows-release.jks > skindows-release.b64
+
+# macOS
+base64 -i skindows-release.jks | tr -d '\n' > skindows-release.b64
+```
+
+Guarda `skindows-release.jks` y sus contraseñas en un lugar privado y seguro. **Nunca** lo subas al repositorio.
+
+*(Opcional pero recomendado)* Si ya tienes un `debug.keystore` y quieres poder actualizar el APK Debug encima del anterior sin desinstalar, haz lo mismo con `debug.keystore`:
+```bash
+base64 -w 0 debug.keystore > debug-keystore.b64
+```
+
+### Paso 2: Cargar los Secrets en GitHub
+En tu repositorio de GitHub ve a **Settings → Secrets and variables → Actions → New repository secret** y agrega:
+
+| Secret | Obligatorio | Valor |
+| --- | --- | --- |
+| `RELEASE_KEYSTORE_BASE64` | Sí (para Release y para APK Release en CI) | Contenido exacto de `skindows-release.b64` |
+| `RELEASE_STORE_PASSWORD` | Sí (para Release y para APK Release en CI) | Contraseña del keystore que elegiste |
+| `RELEASE_KEY_PASSWORD` | Sí (para Release y para APK Release en CI) | Contraseña de la clave `upload` |
+| `DEBUG_KEYSTORE_BASE64` | Opcional | Contenido exacto de `debug-keystore.b64` (si falta, CI genera uno temporal) |
+
+> **Nota sobre `my-upload-key.jks`:** El archivo local anterior fue eliminado del espacio de trabajo. En GitHub Actions, el workflow restaura tu clave de Release exclusivamente en memoria temporal del runner como `release-ci.jks`, la inyecta mediante `KEYSTORE_PATH` y la borra siempre (`if: always()`) al finalizar.
+
+### Paso 3: Verificar permisos de Actions
+En **Settings → Actions → General**:
+- **Actions permissions:** `Allow all actions and reusable workflows`.
+- **Workflow permissions:** `Read repository contents and packages permissions` (el job de Release solicita `contents: write` explícitamente solo cuando se publica un tag autorizado).
+
+---
+
+## 2. Cómo se regeneran los APKs en cada actualización (sin crear Releases)
+
+Workflow: `.github/workflows/ci.yml` (`Skindows Android CI`).
+
+- Se ejecuta automáticamente en cada **`push` a `main`**, en cada **`pull_request` hacia `main`**, o manualmente desde **Actions → Skindows Android CI → Run workflow**.
+- **Nunca** crea GitHub Releases automáticamente.
+- **No cancela** actualizaciones en `main` (`cancel-in-progress: false` fuera de PRs), evitando perder compilaciones simultáneas.
+- Usa `fetch-depth: 0` y ejecuta `scripts/test_resolve_version.py` antes de calcular la versión con `scripts/resolve_version.py`.
+- Compila y verifica **sin necesidad de Android SDK local**:
+  1. `Skindows-v<version>-vc<code>-debug-nondebuggable.apk` + `.sha256` (siempre).
+  2. `Skindows-v<version>-vc<code>-release.apk` + `.sha256` (en `main` / `workflow_dispatch` cuando los 3 Secrets de Release están configurados).
+  3. `build-metadata.json` con `versionName`, `versionCode`, `git_sha`, `commit_date_utc`, `build_number`, `run_attempt` y SHA-256.
+- **Regla estricta de fallo:** Si falla una prueba, la compilación o cualquier verificación (`aapt2` / `versionCode` / `versionName` / limpieza de secretos / `application-debuggable`), **no se sube ningún APK**.
+- **Dónde descargarlos:** En GitHub → pestaña **Actions** → abre la ejecución verde más reciente → sección **Artifacts** → descarga `skindows-v<version>-vc<code>-<sha>-run<n>-a<intento>`. Cada compilación conserva su propio artefacto sin sobrescribir versiones anteriores (retención: 30 días).
+
+---
+
+## 3. Cómo publicar ambos APKs en GitHub Releases (solo lanzamientos autorizados)
+
+Workflow: `.github/workflows/release.yml` (`Skindows Controlled Release`).
+
+### Opción A — Directamente desde la web de GitHub (sin Git ni Android SDK)
+1. Asegúrate de que el último commit en `main` tenga check verde en **Actions → Skindows Android CI**.
+2. Si cambiaste de versión `MINOR`/`MAJOR` (por ejemplo de `1.0.0` a `1.1.0`), edita `version.properties` desde el botón de lápiz en GitHub y haz commit a `main`.
+3. En la página principal del repo ve a **Releases → Draft a new release**.
+4. Haz clic en **Choose a tag**, escribe un tag semántico nuevo (por ejemplo `v1.0.1` o `v1.1.0-rc.1`) y selecciona **Create new tag on publish** (o crea el tag desde la pestaña **Tags**).
+   - Al crearse el tag `v*.*.*`, GitHub Actions ejecutará automáticamente **Skindows Controlled Release**.
+5. En ~5–10 minutos, la pestaña **Releases** mostrará la versión publicada con:
+   - `Skindows-<tag>-vc<code>-debug-nondebuggable.apk` (+ `.sha256`)
+   - `Skindows-<tag>-vc<code>-release.apk` (+ `.sha256`)
+   - `build-metadata.json`
+   - `Source code (zip)` y `Source code (tar.gz)` generados automáticamente por GitHub.
+
+### Opción B — Ejecución manual controlada (`workflow_dispatch`)
+Si el tag ya existe pero quieres disparar la publicación manualmente:
+1. Ve a **Actions → Skindows Controlled Release → Run workflow**.
+2. Escribe el tag exacto (ej. `v1.0.1`), marca **Confirm publishing this official GitHub Release** y pulsa **Run workflow**.
+
+### Protecciones del workflow de Release
+- Falla si el tag no cumple SemVer 2.0.0 o es inferior a `version.properties`.
+- Falla si el GitHub Release ya existe (**nunca sobrescribe** un lanzamiento publicado).
+- Falla si `versionCode` no es estrictamente mayor que el de tags anteriores alcanzables.
+- Falla si faltan los 3 Secrets de firma Release (`RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_PASSWORD`).
+- Nunca se ejecuta en Pull Requests ni pushes normales a ramas.
+
+---
 
 ## 4. Consideraciones de seguridad del proyecto
 
-- **`StartFreeformReceiver`:** protegido con el permiso de nivel `signature` `com.skindows.freeform.permission.START_FREEFORM`, verificación explícita de `intent.action` y validación regex de `packageName` y `activityName`. Además, se eliminó su registro dinámico duplicado en `FloatingServiceHelper`.
+- **`StartFreeformReceiver`:** protegido con el permiso de nivel `signature` `com.skindows.freeform.permission.START_FREEFORM`, verificación explícita de `intent.action` y validación regex de `packageName` y `activityName`. Sin registro dinámico duplicado.
 - **`RecentActivity` y `FloatingActivity`:** restringidas a `android:exported="false"`.
-- **`ShortcutLaunchActivity` y `NotificationIntentService`:** validación regex de identificadores de paquete/actividad y `userId >= 0`.
-- **`QUERY_ALL_PACKAGES`:** necesario para listar las apps instaladas y permitir al usuario elegir cuáles abrir en ventana Freeform.
-- **`HiddenApiBypass` y reflexión en `ControlService`:** inherente a la gestión de ventanas Freeform sobre Shizuku; se recomienda mantener caché de métodos/campos (ya aplicado) y vigilar cambios en cada versión mayor de Android.
-- **Backups (`android:allowBackup="true"`):** las reglas XML actuales (`backup_rules.xml` y `data_extraction_rules.xml`) están en plantilla; revísalas si no deseas respaldar preferencias locales.
+- **`ShortcutLaunchActivity` y `NotificationIntentService`:** validación regex de identificadores y `userId >= 0`.
+- **Propiedades Gradle sanitizadas:** `app/build.gradle.kts` valida con regex todos los valores `-Pskindows*` antes de escribirlos en `BuildConfig`.
+- **`QUERY_ALL_PACKAGES`:** necesario para listar apps instaladas en el selector Freeform.
+- **`HiddenApiBypass` y reflexión en `ControlService`:** inherentes a la gestión Freeform vía Shizuku; se recomienda probar cada nueva versión mayor de Android en dispositivo físico.
 
-## 5. Matriz de pruebas y alcance de verificación
+---
 
-| Nivel | Herramienta / Entorno | Estado actual | Qué cubre |
+## 5. Matriz de pruebas y verificación
+
+| Nivel | Herramienta / Entorno | Estado | Qué cubre |
 | --- | --- | --- | --- |
-| Revisión estática de código | Inspección manual | Aplicada | Bugs, seguridad, manifiesto, ProGuard, CI/CD |
-| Compilación y resolución Gradle | `./gradlew :app:assembleDebug` (`isDebuggable = false`) | Verificable en entorno/CI | Sintaxis Kotlin, AIDL, recursos, Compose, empaquetado APK |
-| Pruebas unitarias / Robolectric | `./gradlew :app:testDebugUnitTest` | Verificable en entorno/CI | Coordinador, barra adaptable, controles flotantes, receptores, Shell drain, Room |
-| Pruebas instrumentadas | Espresso / UI Automator | No ejecutables en CI sin emulador | No configuradas en CI actual |
-| Emulador Android | Android Emulator | No disponible en entorno de desarrollo | Pendiente de validación manual |
-| Dispositivo físico (Shizuku + Freeform) | Equipo real (Xiaomi/Samsung/Pixel/etc.) | Pendiente | Movimiento fluido, resize nativo OEM, minimización/restauración real |
-| Soak / estrés prolongado | Dispositivo físico | Pendiente | Estabilidad con 5+ ventanas y memoria durante horas |
-| Auditoría dinámica de seguridad | MobSF / adb | Pendiente | Análisis en tiempo de ejecución y permisos efectivos por fabricante |
+| Pruebas de versionado | `python3 -m unittest discover -s scripts` | Verificado en entorno y CI | Determinismo, incrementos sin duplicados, reintentos, clones superficiales, SemVer |
+| Compilación y Gradle | `./gradlew :app:assembleDebug` (`isDebuggable = false`) | Verificado en entorno y CI | Kotlin, AIDL, Compose, `BuildConfig` con metadatos, APK no depurable |
+| Pruebas unitarias / Robolectric | `./gradlew :app:testDebugUnitTest` | Verificado en entorno y CI | Coordinador, barra adaptable, controles flotantes, receptores, shell drain, Room |
+| Compilación Release firmada | GitHub Actions (`:app:assembleRelease`) | Requiere Secrets en GitHub | APK Release firmado con `keyAlias = "upload"` |
+| Dispositivo físico (Shizuku + Freeform) | Equipo real | Pendiente | Movimiento, resize OEM, minimización/restauración y estabilidad prolongada |

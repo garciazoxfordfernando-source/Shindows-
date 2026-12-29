@@ -7,11 +7,11 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Exact existing semver tag to publish (e.g. v1.0.0)"
+        description: "Exact existing SemVer tag to publish (e.g. v1.0.1)"
         required: true
         type: string
       confirm_release:
-        description: "Confirm publishing this GitHub Release"
+        description: "Confirm publishing this official GitHub Release"
         required: true
         default: false
         type: boolean
@@ -30,10 +30,10 @@ env:
 
 jobs:
   release:
-    name: Build & Publish Tag Release
+    name: Build & Publish Official Release (Debug + Release APKs)
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.confirm_release == true)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     permissions:
       contents: write
 
@@ -50,22 +50,117 @@ jobs:
           else
             TAG="$REF_NAME"
           fi
-          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
-            echo "ERROR: Invalid semver tag: $TAG" >&2
+          if ! printf '%s' "$TAG" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'; then
+            echo "ERROR: Invalid SemVer tag: $TAG" >&2
             exit 1
           fi
-          IS_PRERELEASE="false"
-          if printf '%s' "$TAG" | grep -q '-'; then
-            IS_PRERELEASE="true"
-          fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
 
-      - name: Checkout exact tagged commit
+      - name: Prevent overwriting an existing GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag_info.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
+            echo "ERROR: GitHub Release $TAG already exists. Never overwrite published versions; create a new tag." >&2
+            exit 1
+          fi
+          echo "OK: Release $TAG does not exist yet."
+
+      - name: Checkout exact tagged commit with full history
         uses: actions/checkout@v4
         with:
           ref: refs/tags/${{ steps.tag_info.outputs.tag }}
           fetch-depth: 0
+
+      - name: Run versioning unit tests
+        run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
+
+      - name: Compute previous highest release versionCode (monotonic guard)
+        id: prev_vc
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CURRENT_TAG: ${{ steps.tag_info.outputs.tag }}
+        run: |
+          PREV_VC="$(python3 - <<'PY'
+          import os, subprocess
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, "scripts")
+          from resolve_version import SEMVER_TAG_RE, load_version_properties
+
+          current_tag = os.environ["CURRENT_TAG"]
+          tags_raw = subprocess.run(["git", "tag", "--list", "v*"], capture_output=True, text=True, check=True).stdout
+          max_vc = 0
+          for t in tags_raw.splitlines():
+              t = t.strip()
+              if not t or t == current_tag or not SEMVER_TAG_RE.match(t):
+                  continue
+              # Only compare tags reachable before HEAD or with fewer/equal commits
+              is_anc = subprocess.run(
+                  ["git", "merge-base", "--is-ancestor", f"refs/tags/{t}", "HEAD"],
+                  capture_output=True,
+              ).returncode == 0
+              if not is_anc:
+                  continue
+              props_raw = subprocess.run(
+                  ["git", "show", f"refs/tags/{t}:version.properties"],
+                  capture_output=True,
+                  text=True,
+              )
+              if props_raw.returncode != 0:
+                  continue
+              tmp = Path("/tmp/prev_version.properties")
+              tmp.write_text(props_raw.stdout, encoding="utf-8")
+              props = load_version_properties(tmp)
+              cnt = int(subprocess.run(
+                  ["git", "rev-list", "--count", f"refs/tags/{t}"],
+                  capture_output=True, text=True, check=True
+              ).stdout.strip())
+              vc = props["VERSION_CODE_BASE"] + cnt
+              if vc > max_vc:
+                  max_vc = vc
+          print(max_vc if max_vc > 0 else "")
+          PY
+          )"
+          echo "value=$PREV_VC" >> "$GITHUB_OUTPUT"
+          echo "Previous ancestor release versionCode: ${PREV_VC:-none}"
+
+      - name: Resolve deterministic release version and metadata
+        id: version
+        env:
+          TAG: ${{ steps.tag_info.outputs.tag }}
+          PREV_VC: ${{ steps.prev_vc.outputs.value }}
+        run: |
+          PREV_ARGS=()
+          if [ -n "$PREV_VC" ]; then
+            PREV_ARGS=(--previous-release-version-code "$PREV_VC")
+          fi
+          python3 scripts/resolve_version.py \
+            --mode release \
+            --tag "$TAG" \
+            --require-git-history \
+            "${PREV_ARGS[@]}" \
+            --output-env "$GITHUB_OUTPUT" \
+            --output-json release-dist/version-base.json
+
+      - name: Require Release signing secrets
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          MISSING=()
+          [ -z "$RELEASE_KEYSTORE_BASE64" ] && MISSING+=("RELEASE_KEYSTORE_BASE64")
+          [ -z "$RELEASE_STORE_PASSWORD" ] && MISSING+=("RELEASE_STORE_PASSWORD")
+          [ -z "$RELEASE_KEY_PASSWORD" ] && MISSING+=("RELEASE_KEY_PASSWORD")
+          if [ "${#MISSING[@]}" -gt 0 ]; then
+            echo "ERROR: Missing required GitHub Secrets for signed Release APK: ${MISSING[*]}" >&2
+            echo "See docs/CI_CD_AND_SECURITY.md for step-by-step setup without Android SDK." >&2
+            exit 1
+          fi
+          echo "OK: Release signing secrets present."
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -109,9 +204,10 @@ jobs:
           print("OK: debug buildType sets isDebuggable = false")
           PY
 
-      - name: Prepare signing keystore (runner-only, never uploaded)
+      - name: Prepare Debug and Release signing keystores (runner-only, never uploaded)
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         run: |
           if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
             printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
@@ -128,77 +224,173 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US" > /dev/null 2>&1
             echo "WARNING: DEBUG_KEYSTORE_BASE64 not set; generated ephemeral debug.keystore."
           fi
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > release-ci.jks
+          echo "Restored release-ci.jks from repository secret."
 
       - name: Ensure Gradle wrapper is executable
         run: chmod +x gradlew
 
       - name: Run unit tests (Robolectric)
-        run: ./gradlew --no-daemon :app:testDebugUnitTest
+        env:
+          VC: ${{ steps.version.outputs.version_code }}
+          VN: ${{ steps.version.outputs.version_name }}
+          SHA: ${{ steps.version.outputs.git_sha }}
+          DATE_UTC: ${{ steps.version.outputs.commit_date_utc }}
+          BUILD_NUM: ${{ steps.version.outputs.build_number }}
+        run: |
+          ./gradlew --no-daemon :app:testDebugUnitTest \
+            "-PskindowsVersionCode=$VC" \
+            "-PskindowsVersionName=$VN" \
+            "-PskindowsGitSha=$SHA" \
+            "-PskindowsBuildDateUtc=$DATE_UTC" \
+            "-PskindowsBuildNumber=$BUILD_NUM"
 
       - name: Build Debug APK (isDebuggable = false)
-        run: ./gradlew --no-daemon :app:assembleDebug
+        env:
+          VC: ${{ steps.version.outputs.version_code }}
+          VN: ${{ steps.version.outputs.version_name }}
+          SHA: ${{ steps.version.outputs.git_sha }}
+          DATE_UTC: ${{ steps.version.outputs.commit_date_utc }}
+          BUILD_NUM: ${{ steps.version.outputs.build_number }}
+        run: |
+          ./gradlew --no-daemon :app:assembleDebug \
+            "-PskindowsVersionCode=$VC" \
+            "-PskindowsVersionName=$VN" \
+            "-PskindowsGitSha=$SHA" \
+            "-PskindowsBuildDateUtc=$DATE_UTC" \
+            "-PskindowsBuildNumber=$BUILD_NUM"
 
-      - name: Verify APK integrity and package release files
+      - name: Build signed Release APK
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/release-ci.jks
+          STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          VC: ${{ steps.version.outputs.version_code }}
+          VN: ${{ steps.version.outputs.version_name }}
+          SHA: ${{ steps.version.outputs.git_sha }}
+          DATE_UTC: ${{ steps.version.outputs.commit_date_utc }}
+          BUILD_NUM: ${{ steps.version.outputs.build_number }}
+        run: |
+          ./gradlew --no-daemon :app:assembleRelease \
+            "-PskindowsVersionCode=$VC" \
+            "-PskindowsVersionName=$VN" \
+            "-PskindowsGitSha=$SHA" \
+            "-PskindowsBuildDateUtc=$DATE_UTC" \
+            "-PskindowsBuildNumber=$BUILD_NUM"
+
+      - name: Verify both APKs, checksums, and build-metadata.json
         env:
           TAG: ${{ steps.tag_info.outputs.tag }}
+          VC: ${{ steps.version.outputs.version_code }}
+          VN: ${{ steps.version.outputs.version_name }}
         run: |
-          SRC_APK="app/build/outputs/apk/debug/app-debug.apk"
-          OUT_DIR="release-dist"
-          OUT_APK="${OUT_DIR}/Skindows-${TAG}-debug-nondebuggable.apk"
-          OUT_SHA="${OUT_APK}.sha256"
-
-          test -f "$SRC_APK"
-          if unzip -l "$SRC_APK" | grep -iE '\.(jks|keystore)$|(^|/)\.env(\.|$)'; then
-            echo "ERROR: Sensitive file detected inside APK!" >&2
-            exit 1
-          fi
+          OUT_DIR="release-dist/assets"
+          mkdir -p "$OUT_DIR"
           AAPT2="$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -name aapt2 | sort -V | tail -n1)"
-          if [ -n "$AAPT2" ]; then
-            if "$AAPT2" dump badging "$SRC_APK" | grep -q "application-debuggable"; then
-              echo "ERROR: APK is marked debuggable!" >&2
+
+          verify_apk() {
+            local src="$1"
+            local dst="$2"
+            local check_non_debuggable="$3"
+            test -f "$src"
+            if unzip -l "$src" | grep -iE '\.(jks|keystore)$|(^|/)\.env(\.|$)'; then
+              echo "ERROR: Sensitive file detected inside $src!" >&2
               exit 1
             fi
-          fi
+            local badging
+            badging="$("$AAPT2" dump badging "$src")"
+            if ! printf '%s' "$badging" | grep -q "versionCode='${VC}'"; then
+              echo "ERROR: $src versionCode does not match expected ${VC}" >&2
+              exit 1
+            fi
+            if ! printf '%s' "$badging" | grep -q "versionName='${VN}'"; then
+              echo "ERROR: $src versionName does not match expected ${VN}" >&2
+              exit 1
+            fi
+            if [ "$check_non_debuggable" = "true" ] && printf '%s' "$badging" | grep -q "application-debuggable"; then
+              echo "ERROR: Debug APK is marked debuggable!" >&2
+              exit 1
+            fi
+            cp "$src" "$dst"
+            (cd "$(dirname "$dst")" && sha256sum "$(basename "$dst")" > "$(basename "$dst").sha256")
+          }
 
-          mkdir -p "$OUT_DIR"
-          cp "$SRC_APK" "$OUT_APK"
-          (cd "$OUT_DIR" && sha256sum "$(basename "$OUT_APK")" > "$(basename "$OUT_SHA")")
+          DBG_OUT="${OUT_DIR}/Skindows-${TAG}-vc${VC}-debug-nondebuggable.apk"
+          REL_OUT="${OUT_DIR}/Skindows-${TAG}-vc${VC}-release.apk"
+          verify_apk "app/build/outputs/apk/debug/app-debug.apk" "$DBG_OUT" "true"
+          verify_apk "app/build/outputs/apk/release/app-release.apk" "$REL_OUT" "false"
+
+          DBG_OUT="$DBG_OUT" REL_OUT="$REL_OUT" python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          meta = json.loads(Path("release-dist/version-base.json").read_text(encoding="utf-8"))
+          variants = []
+          for key, path_env in (("debug_nondebuggable", "DBG_OUT"), ("release", "REL_OUT")):
+              p = Path(os.environ[path_env])
+              sha = Path(str(p) + ".sha256").read_text(encoding="utf-8").strip().split()[0]
+              variants.append({
+                  "variant": key,
+                  "is_debuggable": False,
+                  "file": p.name,
+                  "size_bytes": p.stat().st_size,
+                  "sha256": sha,
+              })
+          meta["variants"] = variants
+          Path("release-dist/assets/build-metadata.json").write_text(
+              json.dumps(meta, indent=2, sort_keys=True) + "\n",
+              encoding="utf-8",
+          )
+          PY
           ls -lh "$OUT_DIR"
 
-      - name: Publish GitHub Release with APK, checksum, and automatic source archives note
+      - name: Publish GitHub Release (Debug + Release APKs, checksums, metadata, source archives)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.tag_info.outputs.tag }}
-          IS_PRERELEASE: ${{ steps.tag_info.outputs.is_prerelease }}
+          VC: ${{ steps.version.outputs.version_code }}
+          VN: ${{ steps.version.outputs.version_name }}
+          SHA: ${{ steps.version.outputs.git_sha }}
+          DATE_UTC: ${{ steps.version.outputs.commit_date_utc }}
+          BUILD_NUM: ${{ steps.version.outputs.build_number }}
+          IS_PRERELEASE: ${{ steps.version.outputs.is_prerelease }}
           REPO: ${{ github.repository }}
         run: |
-          COMMIT_SHA="$(git rev-parse HEAD)"
-          OUT_APK="release-dist/Skindows-${TAG}-debug-nondebuggable.apk"
-          OUT_SHA="${OUT_APK}.sha256"
+          OUT_DIR="release-dist/assets"
+          DBG_APK="${OUT_DIR}/Skindows-${TAG}-vc${VC}-debug-nondebuggable.apk"
+          REL_APK="${OUT_DIR}/Skindows-${TAG}-vc${VC}-release.apk"
+          META_FILE="${OUT_DIR}/build-metadata.json"
           NOTES_FILE="release-dist/notes.md"
 
           cat > "$NOTES_FILE" <<EOF
           ## Skindows ${TAG}
 
-          - **Variante compilada:** \`Debug\` con \`isDebuggable = false\` (\`:app:assembleDebug\`)
-          - **Commit exacto:** \`${COMMIT_SHA}\`
-          - **APK:** \`$(basename "$OUT_APK")\`
-          - **SHA-256:** \`$(cat "$OUT_SHA")\`
-          - **Código fuente:** GitHub adjunta automáticamente \`Source code (zip)\` y \`Source code (tar.gz)\` correspondientes exactamente al tag \`${TAG}\` (${REPO}).
-          - **Nota de seguridad:** No se incluyen keystores, credenciales ni archivos \`.env\`.
+          - **versionName:** \`${VN}\`
+          - **versionCode:** \`${VC}\`
+          - **Commit exacto:** \`${SHA}\`
+          - **Fecha del commit (UTC):** \`${DATE_UTC}\`
+          - **Número de compilación:** \`${BUILD_NUM}\`
+          - **APK Debug (no depurable):** \`$(basename "$DBG_APK")\` (SHA-256 adjunto)
+          - **APK Release (firmado):** \`$(basename "$REL_APK")\` (SHA-256 adjunto)
+          - **Metadatos:** \`build-metadata.json\`
+          - **Código fuente:** GitHub adjunta automáticamente \`Source code (zip)\` y \`Source code (tar.gz)\` para el tag \`${TAG}\` (${REPO}).
+          - **Seguridad:** No se incluyen keystores, contraseñas ni archivos \`.env\`.
           EOF
 
-          EXTRA_ARGS=""
+          EXTRA_ARGS=()
           if [ "$IS_PRERELEASE" = "true" ]; then
-            EXTRA_ARGS="--prerelease"
+            EXTRA_ARGS+=(--prerelease)
           fi
 
-          gh release create "$TAG" "$OUT_APK" "$OUT_SHA" \
-            --title "Skindows ${TAG}" \
+          gh release create "$TAG" \
+            "$DBG_APK" "${DBG_APK}.sha256" \
+            "$REL_APK" "${REL_APK}.sha256" \
+            "$META_FILE" \
+            --title "Skindows ${TAG} (vc${VC})" \
             --notes-file "$NOTES_FILE" \
             --generate-notes \
-            $EXTRA_ARGS
+            "${EXTRA_ARGS[@]}"
 
-      - name: Clean temporary keystore and dist files
+      - name: Clean temporary keystores and notes
         if: always()
-        run: rm -f debug.keystore release-dist/notes.md
+        run: rm -f debug.keystore release-ci.jks release-dist/notes.md

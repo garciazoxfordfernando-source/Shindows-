@@ -1,4 +1,5 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.util.Properties
 
 plugins {
   alias(libs.plugins.android.application)
@@ -9,6 +10,41 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
+val versionPropsFile = rootProject.file("version.properties")
+val versionProps = Properties().apply {
+  if (versionPropsFile.isFile) {
+    versionPropsFile.inputStream().use { load(it) }
+  }
+}
+
+val baseMajor = versionProps.getProperty("VERSION_MAJOR", "1").trim().toInt()
+val baseMinor = versionProps.getProperty("VERSION_MINOR", "0").trim().toInt()
+val basePatch = versionProps.getProperty("VERSION_PATCH", "0").trim().toInt()
+val baseVersionCode = versionProps.getProperty("VERSION_CODE_BASE", "100").trim().toInt()
+
+fun sanitizedProp(name: String, fallback: String, pattern: Regex): String {
+  val raw = (project.findProperty(name) as? String)?.trim().orEmpty()
+  if (raw.isEmpty()) return fallback
+  require(pattern.matches(raw)) { "Invalid value for Gradle property $name: $raw" }
+  return raw
+}
+
+val resolvedVersionCode = (project.findProperty("skindowsVersionCode") as? String)?.trim()?.let { raw ->
+  val parsed = raw.toIntOrNull()
+    ?: error("Invalid integer for Gradle property skindowsVersionCode: $raw")
+  require(parsed in 1..2_100_000_000) { "skindowsVersionCode out of range: $parsed" }
+  parsed
+} ?: baseVersionCode
+
+val resolvedVersionName = sanitizedProp(
+  "skindowsVersionName",
+  "$baseMajor.$baseMinor.$basePatch",
+  Regex("^[A-Za-z0-9._+-]+$")
+)
+val resolvedGitSha = sanitizedProp("skindowsGitSha", "local", Regex("^[A-Za-z0-9._-]+$"))
+val resolvedBuildDateUtc = sanitizedProp("skindowsBuildDateUtc", "local", Regex("^[A-Za-z0-9:._-]+$"))
+val resolvedBuildNumber = sanitizedProp("skindowsBuildNumber", "0", Regex("^[0-9]+$"))
+
 android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
@@ -17,8 +53,11 @@ android {
     applicationId = "com.skindows.freeform"
     minSdk = 24
     targetSdk = 36
-    versionCode = 100
-    versionName = "1.0.0"
+    versionCode = resolvedVersionCode
+    versionName = resolvedVersionName
+    buildConfigField("String", "GIT_SHA", "\"$resolvedGitSha\"")
+    buildConfigField("String", "BUILD_DATE_UTC", "\"$resolvedBuildDateUtc\"")
+    buildConfigField("String", "BUILD_NUMBER", "\"$resolvedBuildNumber\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

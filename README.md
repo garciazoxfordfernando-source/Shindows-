@@ -7,59 +7,39 @@
 ## Características principales
 
 - **Centro de control flotante unificado (`ChooseAppFloatingView`):** pestañas de Aplicaciones, Ventanas activas y Tamaños iniciales, con desplazamiento libre 2D y modo colapsable a píldora.
-- **Barra de arrastre adaptable (`FreeformDragBarView`):** se sincroniza con el ancho y posición reales de la ventana Freeform, soporta arrastre directo y modo teletransporte.
-- **Controles flotantes independientes (`FreeformWindowControlsView`):** botones **Atrás (`←`)** y **Minimizar (`Min`)** posicionados fuera del área de la barra superior y sincronizados con la ventana activa.
-- **Minimización a burbuja (`BubbleManager`):** mueve tareas a segundo plano y restaura el `taskId` original con sus límites guardados.
-- **Integración con Shizuku (`ShizukuManager`, `ControlService`):** ejecución de operaciones de ventanas mediante `IControlService.aidl` cuando el usuario concede permiso.
+- **Barra de arrastre adaptable (`FreeformDragBarView`):** sincronizada con el ancho y posición reales de la ventana Freeform, con arrastre directo y modo teletransporte.
+- **Controles flotantes independientes (`FreeformWindowControlsView`):** botones **Atrás (`←`)** y **Minimizar (`Min`)** posicionados fuera del área de la barra superior.
+- **Minimización a burbuja (`BubbleManager`):** conserva y restaura el `taskId` original con sus límites guardados.
+- **Integración con Shizuku (`ShizukuManager`, `ControlService`):** operaciones de ventanas mediante `IControlService.aidl` cuando el usuario concede permiso.
 - **Interfaz principal simplificada (Compose + Material 3):** enfocada en estado/conexión de Shizuku, diagnóstico y ajustes generales.
 
-## Arquitectura resumida
+## Versionado automático y reproducible
 
-- `app/src/main/java/com/skindows/freeform/core/`: aplicación, preferencias (`DataStore`) y capacidades del dispositivo.
-- `app/src/main/java/com/skindows/freeform/window/`: coordinación de ventanas, repositorio, límites iniciales y lanzador Freeform.
-- `app/src/main/java/com/skindows/freeform/overlay/`: centro de control, barra de arrastre, controles flotantes, burbujas y guía interactiva.
-- `app/src/main/java/com/skindows/freeform/shizuku/`: enlace con Shizuku, `ControlService` (AIDL) y ejecución de comandos.
-- `app/src/main/java/com/skindows/freeform/service/`, `receiver/`, `launcher/`, `accessibility/`, `notification/`: servicios en primer plano, receptores, accesos directos y notificaciones.
-- `app/src/main/java/com/skindows/freeform/ui/`: pantallas Jetpack Compose (Inicio, Diagnóstico, Ajustes).
+- **Fuente única de verdad:** `version.properties` (`1.0.0`, `VERSION_CODE_BASE=100`).
+- **Resolver determinista sin Android SDK:** `scripts/resolve_version.py` (`versionCode = VERSION_CODE_BASE + git_commit_count`, `versionName` en SemVer 2.0.0).
+- **Cero incrementos dobles en reintentos o ejecuciones simultáneas**, sin números aleatorios y sin sobrescribir artefactos ni Releases anteriores.
+- Cada APK incluye `VERSION_CODE`, `VERSION_NAME`, `GIT_SHA`, `BUILD_DATE_UTC` y `BUILD_NUMBER` en `BuildConfig`, más `build-metadata.json` y archivos `.sha256`.
 
-## Requisitos
+Consulta [docs/VERSIONING_STRATEGY.md](docs/VERSIONING_STRATEGY.md).
 
-- Android `minSdk 24`, `targetSdk 36`, `compileSdk 36.1`.
-- JDK 21 (para compilación local y CI).
-- Gradle `9.3.1` (incluido vía `./gradlew`).
-- Para funciones avanzadas sobre ventanas Freeform: **Shizuku** instalado y en ejecución con permiso concedido.
-- Permiso de superposición (`SYSTEM_ALERT_WINDOW`) para los controles y centro flotante.
+## Compilar en GitHub Actions (sin instalar Android SDK)
 
-## Variante de compilación obligatoria
+- **CI (`.github/workflows/ci.yml`):** se ejecuta en cada actualización (`push` / `pull_request` a `main` o manual). Genera los APKs actualizados (**Debug `isDebuggable = false`** siempre, y **Release firmado** cuando los Secrets estén configurados) como *artifacts* inmutables en la pestaña **Actions**. **No** crea Releases automáticamente.
+- **Release controlado (`.github/workflows/release.yml`):** solo se dispara con tags semánticos `v*.*.*` (o `workflow_dispatch` con confirmación). Publica ambos APKs (**Debug no depurable** y **Release firmado**), sus `.sha256`, `build-metadata.json` y los archivos automáticos de código fuente de GitHub (`zip` y `tar.gz`).
 
-La variante configurada para verificación y distribución en este repositorio es **`Debug` con `isDebuggable = false`** (establecido explícitamente en `app/build.gradle.kts` dentro de `buildTypes.debug`).
+Consulta la guía paso a paso (incluyendo creación del keystore sin Android SDK y configuración de Secrets) en [docs/CI_CD_AND_SECURITY.md](docs/CI_CD_AND_SECURITY.md).
+
+## Compilación y pruebas locales (opcional)
 
 ```bash
-# Resolver dependencias y ejecutar pruebas unitarias (Robolectric)
-./gradlew :app:testDebugUnitTest
+# Pruebas de versionado (Python 3 stdlib, sin Android SDK)
+python3 -m unittest discover -s scripts -p 'test_*.py' -v
 
-# Compilar APK Debug (isDebuggable = false)
-./gradlew :app:assembleDebug
+# Pruebas unitarias Android (Robolectric) y APK Debug (isDebuggable = false)
+./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-El APK generado se ubica en:
-`app/build/outputs/apk/debug/app-debug.apk`
+## Compatibilidad y seguridad
 
-## CI/CD y obtención de versiones
-
-- **CI (`.github/workflows/ci.yml`):** se ejecuta en `push`/`pull_request` hacia `main` y de forma manual (`workflow_dispatch`). Valida `isDebuggable = false`, ejecuta `:app:testDebugUnitTest`, compila `:app:assembleDebug`, comprueba que el APK no incluya keystores ni `.env`, verifica que no sea depurable y sube el APK + SHA-256 + reportes como *artifacts* (sin crear Releases).
-- **Release controlado (`.github/workflows/release.yml`):** solo se dispara con tags semánticos `v*.*.*` (o `workflow_dispatch` con confirmación explícita). Publica un GitHub Release con el APK versionado (`Skindows-vX.Y.Z-debug-nondebuggable.apk`), su `.sha256` y los archivos automáticos de GitHub **`Source code (zip)`** y **`Source code (tar.gz)`** del tag exacto.
-
-Consulta [docs/CI_CD_AND_SECURITY.md](docs/CI_CD_AND_SECURITY.md) para instrucciones de firma, secretos, publicación y matriz de pruebas.
-
-## Compatibilidad y limitaciones
-
-- El comportamiento real de ventanas Freeform depende de la versión de Android y la capa del fabricante (MIUI/HyperOS, One UI, ColorOS, etc.).
-- `ControlService` usa reflexión sobre APIs internas (`ServiceManager`, `IActivityManager`, `IActivityTaskManager`, `ActivityOptions.setLaunchWindowingMode`) junto con `HiddenApiBypass`. Cambios en futuras versiones de Android u OEM pueden afectar operaciones concretas; el usuario debe validar en dispositivo físico.
-- Las pruebas automatizadas en CI se ejecutan en JVM con Robolectric y **no sustituyen** pruebas en un dispositivo físico con Shizuku y Freeform real.
-
-## Seguridad y manejo de claves
-
-- Nunca subas `*.jks`, `*.keystore`, `.env`, APKs ni credenciales al repositorio.
-- `.gitignore` excluye `*.jks`, `*.keystore`, `my-upload-key.jks`, `debug.keystore`, `.env`, `.env.*` (manteniendo `.env.example`), `*.apk` y `*.aab`.
-- Si utilizas una clave de firma personalizada para CI, configúrala únicamente como secreto de GitHub Actions (`DEBUG_KEYSTORE_BASE64`).
+- El comportamiento real de ventanas Freeform depende de la versión de Android y del fabricante (MIUI/HyperOS, One UI, ColorOS, etc.).
+- Nunca subas `*.jks`, `*.keystore`, `.env`, APKs ni contraseñas al repositorio (excluidos en `.gitignore`).
