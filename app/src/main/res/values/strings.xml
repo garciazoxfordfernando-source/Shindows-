@@ -16,8 +16,8 @@
     <!-- Notifications & Services -->
     <string name="fgs_channel_name">Servicio de ventanas Skindows</string>
     <string name="fgs_notification_title">Skindows activo</string>
-    <string name="fgs_notification_text">Barra superior vinculada, burbujas y gestos en espera.</string>
-    <string name="fgs_action_open_picker">Abrir selector</string>
+    <string name="fgs_notification_text">Centro flotante, barras vinculadas, burbujas y gestos en espera.</string>
+    <string name="fgs_action_open_picker">Centro flotante</string>
     <string name="fgs_action_recent_windows">Ventanas</string>
 
     <string name="notif_freeform_channel_name">Notificaciones en Freeform</string>

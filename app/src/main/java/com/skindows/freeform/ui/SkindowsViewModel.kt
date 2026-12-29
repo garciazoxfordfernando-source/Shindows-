@@ -7,6 +7,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.skindows.freeform.accessibility.KeepAliveService
 import com.skindows.freeform.core.EdgeSide
 import com.skindows.freeform.core.SkindowsApplication
 import com.skindows.freeform.core.SkindowsSettings
@@ -218,6 +219,27 @@ class SkindowsViewModel(application: Application) : AndroidViewModel(application
         app.stopService(Intent(app, ForegroundService::class.java))
         refreshDiagnostics()
         emitMessage("Servicio en primer plano detenido.")
+    }
+
+    fun openFloatingControlCenter(tabKey: String? = null) {
+        if (!Settings.canDrawOverlays(app)) {
+            emitMessage("Concede primero el permiso de superposición para usar el menú flotante.")
+            openOverlaySettings()
+            return
+        }
+        if (KeepAliveService.isConnected.value || ServiceUtils.isForegroundServiceActive) {
+            app.requestOpenControlCenter(tabKey)
+        } else {
+            val intent = Intent(app, ForegroundService::class.java).apply {
+                action = ForegroundService.ACTION_OPEN_CONTROL_CENTER
+                if (!tabKey.isNullOrBlank()) {
+                    putExtra(ForegroundService.EXTRA_TAB, tabKey)
+                }
+            }
+            ServiceUtils.startForegroundServiceCompat(app, intent)
+        }
+        refreshDiagnostics()
+        emitMessage("Centro de control flotante abierto.")
     }
 
     fun openPracticeWindow() {

@@ -11,9 +11,11 @@ import com.skindows.freeform.core.WindowLaunchMode
 import com.skindows.freeform.diagnostics.LocalLogRepository
 import com.skindows.freeform.overlay.BubbleManager
 import com.skindows.freeform.overlay.FreeformDragBarView
+import com.skindows.freeform.overlay.FreeformWindowControlsView
 import com.skindows.freeform.shizuku.MinimizeTaskOutcome
 import com.skindows.freeform.shizuku.ShizukuResult
 import com.skindows.freeform.shizuku.ShizukuWindowBridge
+import com.skindows.freeform.shizuku.ShizukuCommandExecutor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,6 +26,15 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.runBlocking
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToInt
+
+data class GlobalResizeResult(
+    val totalOpenWindows: Int,
+    val resizedCount: Int,
+    val skippedUnsupportedCount: Int,
+    val failedCount: Int,
+    val message: String
+)
 
 interface FreeformTaskGateway {
     suspend fun findFreeformTask(packageName: String, userId: Int): FreeformTaskInfo?
@@ -67,12 +78,15 @@ class FreeformWindowCoordinator(
     private val preferences: SkindowsPreferences,
     private val logs: LocalLogRepository,
     private val scope: CoroutineScope,
+    private val shizukuExecutor: ShizukuCommandExecutor? = null,
     private val timeMsProvider: () -> Long = { SystemClock.elapsedRealtime() },
     private val fallbackLauncher: suspend (packageName: String, activityName: String, userId: Int, bounds: Rect) -> Boolean =
         { _, _, _, _ -> false }
 ) {
     private val managedWindows = ConcurrentHashMap<String, ManagedFreeformWindow>()
     private var syncJob: Job? = null
+    @Volatile
+    private var lastBoundsChangeMs: Long = 0L
 
     fun registerLaunchedWindow(
         taskId: Int,
@@ -148,14 +162,20 @@ class FreeformWindowCoordinator(
         }
 
         val taskMap = systemTasks.associateBy { it.taskId }
+        var anyBoundsChanged = false
         activeWithTasks.forEach { managed ->
             val st = managed.currentState()
             val realTask = taskMap[st.taskId]
             if (realTask != null) {
-                managed.applySystemTaskUpdate(realTask)
+                if (managed.applySystemTaskUpdate(realTask)) {
+                    anyBoundsChanged = true
+                }
             } else {
                 managed.recordMissingTaskPoll()
             }
+        }
+        if (anyBoundsChanged) {
+            lastBoundsChangeMs = timeMsProvider()
         }
     }
 
@@ -169,9 +189,112 @@ class FreeformWindowCoordinator(
                 val active = managedWindows.values.any { !it.currentState().isMinimized && it.currentState().taskId > 0 }
                 if (!active) break
                 syncWithSystemTasksOnce()
-                delay(TASK_SYNC_INTERVAL_MS)
+                val intervalMs = if (timeMsProvider() - lastBoundsChangeMs < ACTIVE_RESIZE_WINDOW_MS) {
+                    FAST_RESIZE_SYNC_INTERVAL_MS
+                } else {
+                    TASK_SYNC_INTERVAL_MS
+                }
+                delay(intervalMs)
             }
         }
+    }
+
+    suspend fun resizeWindow(windowId: String, widthDp: Int, heightDp: Int): ShizukuResult<Rect> {
+        val managed = managedWindows[windowId]
+            ?: return ShizukuResult.Failure("La ventana seleccionada ya no está activa.")
+        val st = managed.currentState()
+        if (st.isMinimized) {
+            return ShizukuResult.Failure("Restaura ${st.appName} antes de cambiar su tamaño.")
+        }
+        if (!st.supportsResizing) {
+            return ShizukuResult.Failure("${st.appName} no admite redimensionamiento libre en Android.")
+        }
+        if (st.taskId <= 0) {
+            return ShizukuResult.Failure("Conecta Shizuku con taskId activo para redimensionar ${st.appName}.")
+        }
+
+        val dm = context.resources.displayMetrics
+        val density = dm.density.coerceAtLeast(1f)
+        val screenW = dm.widthPixels.coerceAtLeast(320)
+        val screenH = dm.heightPixels.coerceAtLeast(480)
+        val targetW = (widthDp.coerceIn(140, 1600) * density).roundToInt().coerceIn(160, screenW)
+        val targetH = (heightDp.coerceIn(180, 1800) * density).roundToInt().coerceIn(180, screenH)
+        val targetBounds = Rect(
+            st.boundsLeft,
+            st.boundsTop,
+            st.boundsLeft + targetW,
+            st.boundsTop + targetH
+        )
+
+        val moveResult = taskGateway.moveFreeformTask(st.taskId, targetBounds)
+        if (moveResult !is ShizukuResult.Success || !moveResult.data) {
+            val reason = (moveResult as? ShizukuResult.Failure)?.reason
+                ?: "Android o el fabricante rechazó redimensionar ${st.appName}."
+            return ShizukuResult.Failure(reason)
+        }
+
+        lastBoundsChangeMs = timeMsProvider()
+        val realTask = taskGateway.getFreeformTasks().firstOrNull { it.taskId == st.taskId }
+            ?: taskGateway.findFreeformTask(st.packageName, st.userId)?.takeIf { it.taskId == st.taskId }
+
+        if (realTask != null && realTask.right > realTask.left && realTask.bottom > realTask.top) {
+            managed.applySystemTaskUpdate(realTask)
+        } else {
+            managed.applyDirectResizeBounds(targetBounds)
+        }
+
+        val finalBounds = managed.currentState().bounds
+        logs.logInfo(TAG, "Ventana #${st.taskId} (${st.appName}) redimensionada a ${finalBounds.width()}×${finalBounds.height()}px.")
+        return ShizukuResult.Success(finalBounds)
+    }
+
+    suspend fun applyGlobalSizeToOpenWindows(widthDp: Int, heightDp: Int): GlobalResizeResult {
+        val openWindows = managedWindows.values
+            .map { it.currentState() }
+            .filter { !it.isMinimized }
+
+        if (openWindows.isEmpty()) {
+            return GlobalResizeResult(
+                totalOpenWindows = 0,
+                resizedCount = 0,
+                skippedUnsupportedCount = 0,
+                failedCount = 0,
+                message = "Sin ventanas abiertas compatibles; guardado como tamaño inicial por defecto."
+            )
+        }
+
+        var resizedCount = 0
+        var skippedUnsupportedCount = 0
+        var failedCount = 0
+
+        openWindows.forEach { st ->
+            when {
+                !st.supportsResizing -> skippedUnsupportedCount += 1
+                st.taskId <= 0 -> failedCount += 1
+                else -> {
+                    when (resizeWindow(st.windowId, widthDp, heightDp)) {
+                        is ShizukuResult.Success -> resizedCount += 1
+                        is ShizukuResult.Failure -> failedCount += 1
+                    }
+                }
+            }
+        }
+
+        val summaryParts = mutableListOf<String>()
+        summaryParts.add("$resizedCount/${openWindows.size} redimensionadas")
+        if (skippedUnsupportedCount > 0) {
+            summaryParts.add("$skippedUnsupportedCount no redimensionables omitidas")
+        }
+        if (failedCount > 0) {
+            summaryParts.add("$failedCount rechazadas o sin taskId")
+        }
+        return GlobalResizeResult(
+            totalOpenWindows = openWindows.size,
+            resizedCount = resizedCount,
+            skippedUnsupportedCount = skippedUnsupportedCount,
+            failedCount = failedCount,
+            message = summaryParts.joinToString(" · ")
+        )
     }
 
     internal fun onWindowDetached(windowId: String) {
@@ -192,6 +315,7 @@ class FreeformWindowCoordinator(
         @Volatile
         private var state: WindowState = initialState
         private var dragBar: FreeformDragBarView? = null
+        private var controlsView: FreeformWindowControlsView? = null
         private var dragStartBounds: Rect = initialState.bounds
         @Volatile
         var isDragging: Boolean = false
@@ -225,14 +349,25 @@ class FreeformWindowCoordinator(
                     },
                     onDragEnd = { dx, dy ->
                         handleDragRelease(dx, dy)
-                    },
-                    onMinimizeClick = {
-                        minimizeToBubble()
                     }
                 )
             }
-            val attached = dragBar?.attach() == true
-            state = state.copy(isBarAttached = attached)
+            if (controlsView == null) {
+                controlsView = FreeformWindowControlsView(
+                    context = context,
+                    windowId = windowId,
+                    taskId = state.taskId,
+                    initialWindowBounds = state.bounds,
+                    wmController = wmController,
+                    shizukuExecutor = shizukuExecutor,
+                    scope = scope,
+                    onMinimizeClick = { minimizeToBubble() },
+                    onBringToFront = { bringToFront() }
+                )
+            }
+            val attachedDrag = dragBar?.attach() == true
+            val attachedControls = controlsView?.attach() == true
+            state = state.copy(isBarAttached = attachedDrag || attachedControls)
             windowRepository.updateState(state)
         }
 
@@ -249,6 +384,7 @@ class FreeformWindowCoordinator(
                 boundsRight = targetRect.right,
                 boundsBottom = targetRect.bottom
             )
+            controlsView?.syncToWindowBounds(targetRect)
             windowRepository.updateState(state)
 
             val taskId = state.taskId
@@ -280,6 +416,7 @@ class FreeformWindowCoordinator(
                 boundsBottom = targetRect.bottom
             )
             dragBar?.syncToWindowBounds(targetRect)
+            controlsView?.syncToWindowBounds(targetRect)
             windowRepository.updateState(state)
 
             val taskId = state.taskId
@@ -293,12 +430,13 @@ class FreeformWindowCoordinator(
             }
         }
 
-        fun applySystemTaskUpdate(task: FreeformTaskInfo) {
+        fun applySystemTaskUpdate(task: FreeformTaskInfo): Boolean {
             missingPollCount = 0
             val realRect = Rect(task.left, task.top, task.right, task.bottom)
-            if (realRect.width() <= 0 || realRect.height() <= 0) return
+            if (realRect.width() <= 0 || realRect.height() <= 0) return false
 
-            if (realRect != state.bounds || state.displayId != task.displayId || !state.systemSynced) {
+            val boundsChanged = realRect != state.bounds
+            if (boundsChanged || state.displayId != task.displayId || !state.systemSynced) {
                 state = state.copy(
                     displayId = task.displayId,
                     boundsLeft = realRect.left,
@@ -309,9 +447,26 @@ class FreeformWindowCoordinator(
                 )
                 scope.launch(Dispatchers.Main.immediate) {
                     dragBar?.syncToWindowBounds(realRect)
+                    controlsView?.syncToWindowBounds(realRect)
                 }
                 windowRepository.updateState(state)
             }
+            return boundsChanged
+        }
+
+        fun applyDirectResizeBounds(targetRect: Rect) {
+            if (targetRect.width() <= 0 || targetRect.height() <= 0) return
+            state = state.copy(
+                boundsLeft = targetRect.left,
+                boundsTop = targetRect.top,
+                boundsRight = targetRect.right,
+                boundsBottom = targetRect.bottom
+            )
+            scope.launch(Dispatchers.Main.immediate) {
+                dragBar?.syncToWindowBounds(targetRect)
+                controlsView?.syncToWindowBounds(targetRect)
+            }
+            windowRepository.updateState(state)
         }
 
         fun recordMissingTaskPoll() {
@@ -343,6 +498,8 @@ class FreeformWindowCoordinator(
             if (state.isMinimized) return
             dragBar?.detach()
             dragBar = null
+            controlsView?.detach()
+            controlsView = null
             state = state.copy(isMinimized = true, isBarAttached = false)
 
             val currentBubbleSize = bubbleSizeDp
@@ -420,6 +577,7 @@ class FreeformWindowCoordinator(
 
         override fun setTemporarilyHidden(hidden: Boolean) {
             dragBar?.setTemporarilyHidden(hidden)
+            controlsView?.setTemporarilyHidden(hidden)
         }
 
         override fun onScreenConfigurationChanged() {
@@ -431,6 +589,8 @@ class FreeformWindowCoordinator(
         override fun detachBarAndUntrack() {
             dragBar?.detach()
             dragBar = null
+            controlsView?.detach()
+            controlsView = null
             bubbleManager.removeBubble(windowId)
             onWindowDetached(windowId)
         }
@@ -438,7 +598,9 @@ class FreeformWindowCoordinator(
 
     companion object {
         private const val TAG = "FreeformCoordinator"
-        private const val TASK_SYNC_INTERVAL_MS = 450L
+        private const val TASK_SYNC_INTERVAL_MS = 260L
+        private const val FAST_RESIZE_SYNC_INTERVAL_MS = 75L
+        private const val ACTIVE_RESIZE_WINDOW_MS = 1200L
         private const val DRAG_DISPATCH_THROTTLE_MS = 20L
         private const val MAX_MISSING_POLLS = 2
     }

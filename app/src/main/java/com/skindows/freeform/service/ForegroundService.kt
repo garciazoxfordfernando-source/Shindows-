@@ -13,8 +13,6 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.example.R
 import com.skindows.freeform.core.SkindowsApplication
-import com.skindows.freeform.ui.floating.FloatingActivity
-import com.skindows.freeform.ui.recent.RecentActivity
 import com.skindows.freeform.utils.ServiceUtils
 
 class ForegroundService : Service() {
@@ -41,19 +39,24 @@ class ForegroundService : Service() {
             nm.createNotificationChannel(channel)
         }
 
-        val pickerIntent = Intent(this, FloatingActivity::class.java)
-        val pickerPending = PendingIntent.getActivity(
+        val pickerIntent = Intent(this, ForegroundService::class.java).apply {
+            action = ACTION_OPEN_CONTROL_CENTER
+        }
+        val pickerPending = PendingIntent.getService(
             this,
             101,
             pickerIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        val recentIntent = Intent(this, RecentActivity::class.java)
-        val recentPending = PendingIntent.getActivity(
+        val windowsIntent = Intent(this, ForegroundService::class.java).apply {
+            action = ACTION_OPEN_CONTROL_CENTER
+            putExtra(EXTRA_TAB, "WINDOWS")
+        }
+        val windowsPending = PendingIntent.getService(
             this,
             102,
-            recentIntent,
+            windowsIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
@@ -64,13 +67,17 @@ class ForegroundService : Service() {
             .setContentIntent(pickerPending)
             .setOngoing(true)
             .addAction(R.drawable.ic_skindows_tile, getString(R.string.fgs_action_open_picker), pickerPending)
-            .addAction(R.drawable.ic_skindows_tile, getString(R.string.fgs_action_recent_windows), recentPending)
+            .addAction(R.drawable.ic_skindows_tile, getString(R.string.fgs_action_recent_windows), windowsPending)
             .build()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
             startForeground(NOTIFICATION_ID, notification)
+        }
+
+        if (intent?.action == ACTION_OPEN_CONTROL_CENTER) {
+            helper?.openQuickPicker(tabKey = intent.getStringExtra(EXTRA_TAB))
         }
         return START_STICKY
     }
@@ -87,5 +94,7 @@ class ForegroundService : Service() {
         private const val TAG = "ForegroundService"
         private const val CHANNEL_ID = "CHANNEL_ID_SKINDOWS_FOREGROUND"
         private const val NOTIFICATION_ID = 3101
+        const val ACTION_OPEN_CONTROL_CENTER = "com.skindows.freeform.action.OPEN_CONTROL_CENTER"
+        const val EXTRA_TAB = "extra_tab"
     }
 }

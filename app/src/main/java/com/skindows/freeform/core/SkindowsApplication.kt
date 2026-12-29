@@ -25,6 +25,9 @@ import com.skindows.freeform.window.WindowRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.lsposed.hiddenapibypass.HiddenApiBypass
@@ -72,6 +75,13 @@ class SkindowsApplication : Application() {
     lateinit var appShortcutManager: AppShortcutManager
         private set
 
+    private val _controlCenterRequests = MutableSharedFlow<String?>(extraBufferCapacity = 8)
+    val controlCenterRequests: SharedFlow<String?> = _controlCenterRequests.asSharedFlow()
+
+    fun requestOpenControlCenter(tabKey: String? = null) {
+        _controlCenterRequests.tryEmit(tabKey)
+    }
+
     override fun attachBaseContext(base: Context?) {
         super.attachBaseContext(base)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -117,6 +127,7 @@ class SkindowsApplication : Application() {
             preferences = preferences,
             logs = logs,
             scope = applicationScope,
+            shizukuExecutor = shizukuExecutor,
             fallbackLauncher = { pkg, act, _, bounds ->
                 launcherRef.launchNativeViaActivityOptions(pkg, act, bounds)
             }

@@ -1,6 +1,6 @@
 {
   "name": "Skindows",
-  "description": "Administrador independiente de ventanas flotantes para Android mediante VirtualDisplay, WindowManager y Shizuku/Sui.",
+  "description": "Lanzador y centro de control flotante unificado para ventanas Freeform nativas de Android con Shizuku/Sui.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

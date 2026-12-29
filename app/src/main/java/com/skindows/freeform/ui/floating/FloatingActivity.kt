@@ -1,9 +1,14 @@
 package com.skindows.freeform.ui.floating
 
+import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import com.skindows.freeform.accessibility.KeepAliveService
+import com.skindows.freeform.service.ForegroundService
+import com.skindows.freeform.utils.ServiceUtils
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -58,6 +63,23 @@ class FloatingActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as SkindowsApplication
+        val requestedTab = intent?.getStringExtra(ForegroundService.EXTRA_TAB)
+
+        if (Settings.canDrawOverlays(this)) {
+            if (KeepAliveService.isConnected.value || ServiceUtils.isForegroundServiceActive) {
+                app.requestOpenControlCenter(requestedTab)
+            } else {
+                val svcIntent = Intent(this, ForegroundService::class.java).apply {
+                    action = ForegroundService.ACTION_OPEN_CONTROL_CENTER
+                    if (!requestedTab.isNullOrBlank()) {
+                        putExtra(ForegroundService.EXTRA_TAB, requestedTab)
+                    }
+                }
+                ServiceUtils.startForegroundServiceCompat(this, svcIntent)
+            }
+            finish()
+            return
+        }
 
         setContent {
             val favoriteEntities by app.profileRepository.favoriteApps.collectAsStateWithLifecycle(initialValue = emptyList())

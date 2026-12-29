@@ -8,12 +8,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -43,12 +40,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.skindows.freeform.ui.screens.AppsScreen
 import com.skindows.freeform.ui.screens.DiagnosticsScreen
 import com.skindows.freeform.ui.screens.HomeScreen
-import com.skindows.freeform.ui.screens.ProfilesScreen
 import com.skindows.freeform.ui.screens.SettingsScreen
-import com.skindows.freeform.ui.screens.WindowsScreen
 import com.skindows.freeform.ui.wizard.SetupWizardScreen
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -56,9 +50,6 @@ import kotlinx.serialization.Serializable
 @Serializable
 sealed interface SkindowsRoute {
     @Serializable data object Home : SkindowsRoute
-    @Serializable data object Apps : SkindowsRoute
-    @Serializable data object Windows : SkindowsRoute
-    @Serializable data object Profiles : SkindowsRoute
     @Serializable data object Diagnostics : SkindowsRoute
     @Serializable data object Settings : SkindowsRoute
 }
@@ -70,12 +61,15 @@ private data class NavDestinationItem(
     val tag: String
 )
 
+val MAIN_NAV_ROUTES: List<SkindowsRoute> = listOf(
+    SkindowsRoute.Home,
+    SkindowsRoute.Diagnostics,
+    SkindowsRoute.Settings
+)
+
 private val NAV_ITEMS = listOf(
     NavDestinationItem(SkindowsRoute.Home, "Inicio", Icons.Rounded.Home, "nav_home"),
-    NavDestinationItem(SkindowsRoute.Apps, "Apps", Icons.Rounded.Apps, "nav_apps"),
-    NavDestinationItem(SkindowsRoute.Windows, "Ventanas", Icons.Rounded.Layers, "nav_windows"),
-    NavDestinationItem(SkindowsRoute.Profiles, "Tamaños", Icons.Rounded.Tune, "nav_profiles"),
-    NavDestinationItem(SkindowsRoute.Diagnostics, "Diagnóst.", Icons.Rounded.Build, "nav_diagnostics"),
+    NavDestinationItem(SkindowsRoute.Diagnostics, "Diagnóstico", Icons.Rounded.Build, "nav_diagnostics"),
     NavDestinationItem(SkindowsRoute.Settings, "Ajustes", Icons.Rounded.Settings, "nav_settings")
 )
 
@@ -89,9 +83,6 @@ fun SkindowsApp(
     val deviceStatus by viewModel.deviceStatus.collectAsStateWithLifecycle()
     val logEntries by viewModel.logEntries.collectAsStateWithLifecycle()
     val windows by viewModel.windows.collectAsStateWithLifecycle()
-    val profiles by viewModel.profiles.collectAsStateWithLifecycle()
-    val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
-    val isLoadingApps by viewModel.isLoadingApps.collectAsStateWithLifecycle()
     val resources by viewModel.resources.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -145,7 +136,7 @@ fun SkindowsApp(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 },
-                                alwaysShowLabel = false,
+                                alwaysShowLabel = true,
                                 modifier = Modifier.testTag(item.tag)
                             )
                         }
@@ -202,50 +193,17 @@ fun SkindowsApp(
                                 deviceStatus = deviceStatus,
                                 resources = resources,
                                 windows = windows,
-                                favoriteApps = installedApps.filter { it.isFavorite },
                                 onRefresh = viewModel::refreshDiagnostics,
                                 onRequestShizuku = viewModel::requestShizukuPermission,
+                                onReconnectShizuku = viewModel::reconnectShizuku,
+                                onOpenShizukuApp = viewModel::openShizukuAppOrStore,
+                                onOpenControlCenter = { viewModel.openFloatingControlCenter() },
                                 onStartService = viewModel::startForegroundEngine,
                                 onStopService = viewModel::stopForegroundEngine,
                                 onOpenOverlaySettings = viewModel::openOverlaySettings,
+                                onNavigateToDiagnostics = { navigateTo(SkindowsRoute.Diagnostics) },
                                 onOpenWizard = { showWizardManually = true },
-                                onOpenPractice = viewModel::openPracticeWindow,
-                                onLaunchApp = viewModel::launchApp,
-                                onNavigateToApps = { navigateTo(SkindowsRoute.Apps) },
-                                onNavigateToWindows = { navigateTo(SkindowsRoute.Windows) }
-                            )
-                        }
-                        composable<SkindowsRoute.Apps> {
-                            AppsScreen(
-                                apps = installedApps,
-                                profiles = profiles,
-                                isLoading = isLoadingApps,
-                                onLaunchApp = viewModel::launchApp,
-                                onToggleFavorite = viewModel::toggleFavorite,
-                                onToggleNotificationForwarding = viewModel::toggleNotificationForwarding,
-                                onPinShortcut = viewModel::pinAppShortcut,
-                                onSaveProfile = viewModel::saveProfile,
-                                onDeleteProfile = viewModel::deleteProfile
-                            )
-                        }
-                        composable<SkindowsRoute.Windows> {
-                            WindowsScreen(
-                                windows = windows,
-                                onBringToFront = viewModel::bringWindowToFront,
-                                onMinimize = viewModel::minimizeWindow,
-                                onRestore = viewModel::restoreWindow,
-                                onDetachOverlay = viewModel::detachOverlay,
-                                onMinimizeAll = viewModel::minimizeAllWindows,
-                                onRestoreAll = viewModel::restoreAllWindows
-                            )
-                        }
-                        composable<SkindowsRoute.Profiles> {
-                            ProfilesScreen(
-                                profiles = profiles,
-                                installedApps = installedApps,
-                                onSaveProfile = viewModel::saveProfile,
-                                onDeleteProfile = viewModel::deleteProfile,
-                                onLaunchApp = viewModel::launchApp
+                                onOpenPractice = viewModel::openPracticeWindow
                             )
                         }
                         composable<SkindowsRoute.Diagnostics> {

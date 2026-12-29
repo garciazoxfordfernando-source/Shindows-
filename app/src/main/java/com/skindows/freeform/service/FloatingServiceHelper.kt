@@ -47,6 +47,7 @@ class FloatingServiceHelper(
 
     private var isStarted = false
     private var settingsJob: Job? = null
+    private var controlCenterJob: Job? = null
     private var receiverRegistered = false
     private var displayListenerRegistered = false
 
@@ -66,6 +67,11 @@ class FloatingServiceHelper(
         windowRepository = app.windowRepository,
         windowActionHandler = app.windowActionHandler,
         freeformLauncher = app.freeformLauncher,
+        preferences = app.preferences,
+        windowCoordinator = app.windowCoordinator,
+        deviceCapabilities = app.deviceCapabilities,
+        shizukuManager = app.shizukuManager,
+        logs = app.logs,
         onDismissed = { syncTriggerVisibility() }
     )
 
@@ -125,19 +131,37 @@ class FloatingServiceHelper(
         displayManager.registerDisplayListener(displayListener, null)
         displayListenerRegistered = true
 
+        var restoredInitialOverlay = false
         settingsJob = scope.launch {
             app.preferences.settingsFlow.collectLatest { settings ->
                 currentSettings = settings
+                val canDraw = Settings.canDrawOverlays(service)
                 edgeGestureController.applyConfiguration(
                     GestureConfiguration(
-                        enabled = settings.edgeGestureEnabled && Settings.canDrawOverlays(service),
+                        enabled = settings.edgeGestureEnabled && canDraw,
                         side = settings.edgeGestureSide,
                         thicknessDp = settings.edgeGestureThicknessDp,
                         heightPercent = settings.edgeGestureHeightPercent,
                         sensitivity = settings.edgeGestureSensitivity
                     )
                 )
+                if (!canDraw && chooseAppFloatingView.isShowing) {
+                    chooseAppFloatingView.dismiss(userRequested = true)
+                } else if (!restoredInitialOverlay) {
+                    restoredInitialOverlay = true
+                    if (settings.controlCenterActive && canDraw && !isTemporarilyHidden) {
+                        chooseAppFloatingView.show(
+                            sideLeft = settings.edgeGestureSide != EdgeSide.RIGHT,
+                            initialTabKey = settings.lastControlTab
+                        )
+                    }
+                }
                 syncTriggerVisibility()
+            }
+        }
+        controlCenterJob = scope.launch {
+            app.controlCenterRequests.collect { tabKey ->
+                openQuickPicker(tabKey = tabKey)
             }
         }
         app.logs.logInfo(TAG, "FloatingServiceHelper iniciado.")
@@ -148,13 +172,17 @@ class FloatingServiceHelper(
         isTemporarilyHidden = hidden
         floatingTriggerView?.visibility = if (hidden) View.GONE else View.VISIBLE
         edgeGestureController.setTemporarilyHidden(hidden)
+        chooseAppFloatingView.setTemporarilyHidden(hidden)
         app.bubbleManager.setTemporarilyHidden(hidden)
         app.windowLifecycleManager.setFullscreenHidden(hidden)
     }
 
-    fun openQuickPicker(sideLeft: Boolean = currentSettings.edgeGestureSide != EdgeSide.RIGHT) {
+    fun openQuickPicker(
+        sideLeft: Boolean = currentSettings.edgeGestureSide != EdgeSide.RIGHT,
+        tabKey: String? = null
+    ) {
         if (Settings.canDrawOverlays(service)) {
-            chooseAppFloatingView.show(sideLeft)
+            chooseAppFloatingView.show(sideLeft = sideLeft, initialTabKey = tabKey)
         }
     }
 
@@ -253,6 +281,8 @@ class FloatingServiceHelper(
         isStarted = false
 
         settingsJob?.cancel()
+        controlCenterJob?.cancel()
+        controlCenterJob = null
         if (receiverRegistered) {
             try {
                 service.unregisterReceiver(startFreeformReceiver)

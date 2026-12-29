@@ -81,8 +81,8 @@ class AppProfileRepository(
                 packageName = profile.packageName,
                 userId = profile.userId,
                 initialSize = InitialWindowSize.fromKey(profile.initialSize),
-                widthDp = profile.widthDp.coerceIn(220, 900),
-                heightDp = profile.heightDp.coerceIn(260, 1100)
+                widthDp = profile.widthDp.coerceIn(140, 1600),
+                heightDp = profile.heightDp.coerceIn(180, 1800)
             )
         }
         val appEntity = freeFormDao.getApp(packageName, userId) ?: return null
@@ -90,8 +90,8 @@ class AppProfileRepository(
             packageName = appEntity.packageName,
             userId = appEntity.userId,
             initialSize = InitialWindowSize.fromKey(appEntity.initialSize),
-            widthDp = appEntity.widthDp.coerceIn(220, 900),
-            heightDp = appEntity.heightDp.coerceIn(260, 1100)
+            widthDp = appEntity.widthDp.coerceIn(140, 1600),
+            heightDp = appEntity.heightDp.coerceIn(180, 1800)
         )
     }
 

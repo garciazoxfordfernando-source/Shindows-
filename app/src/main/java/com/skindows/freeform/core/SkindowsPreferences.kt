@@ -45,6 +45,8 @@ data class SkindowsSettings(
     val notifyFreeformEnabled: Boolean = false,
     val linkRouterEnabled: Boolean = false,
     val experimentalTeleportDragEnabled: Boolean = false,
+    val controlCenterActive: Boolean = false,
+    val lastControlTab: String = "APPS",
     val lastLaunchedPackage: String = "",
     val lastLaunchedActivity: String = "",
     val lastLaunchedUserId: Int = 0
@@ -77,6 +79,8 @@ class SkindowsPreferences(private val context: Context) {
         val NOTIFY_FREEFORM = booleanPreferencesKey("notify_freeform")
         val LINK_ROUTER = booleanPreferencesKey("link_router")
         val EXPERIMENTAL_TELEPORT = booleanPreferencesKey("experimental_teleport")
+        val CONTROL_CENTER_ACTIVE = booleanPreferencesKey("control_center_active")
+        val LAST_CONTROL_TAB = stringPreferencesKey("last_control_tab")
         val LAST_PKG = stringPreferencesKey("last_pkg")
         val LAST_ACTIVITY = stringPreferencesKey("last_activity")
         val LAST_USER_ID = intPreferencesKey("last_user_id")
@@ -103,6 +107,8 @@ class SkindowsPreferences(private val context: Context) {
             notifyFreeformEnabled = prefs[Keys.NOTIFY_FREEFORM] ?: false,
             linkRouterEnabled = prefs[Keys.LINK_ROUTER] ?: false,
             experimentalTeleportDragEnabled = prefs[Keys.EXPERIMENTAL_TELEPORT] ?: false,
+            controlCenterActive = prefs[Keys.CONTROL_CENTER_ACTIVE] ?: false,
+            lastControlTab = prefs[Keys.LAST_CONTROL_TAB] ?: "APPS",
             lastLaunchedPackage = prefs[Keys.LAST_PKG] ?: "",
             lastLaunchedActivity = prefs[Keys.LAST_ACTIVITY] ?: "",
             lastLaunchedUserId = prefs[Keys.LAST_USER_ID] ?: 0
@@ -133,6 +139,13 @@ class SkindowsPreferences(private val context: Context) {
 
     suspend fun setBubbleSizeDp(sizeDp: Int) {
         context.skindowsDataStore.edit { it[Keys.BUBBLE_SIZE_DP] = sizeDp.coerceIn(44, 80) }
+    }
+
+    suspend fun setDefaultWindowSizeDp(widthDp: Int, heightDp: Int) {
+        context.skindowsDataStore.edit {
+            it[Keys.DEFAULT_WIDTH_DP] = widthDp.coerceIn(140, 1600)
+            it[Keys.DEFAULT_HEIGHT_DP] = heightDp.coerceIn(180, 1800)
+        }
     }
 
     suspend fun setEdgeGestureEnabled(enabled: Boolean) {
@@ -169,6 +182,14 @@ class SkindowsPreferences(private val context: Context) {
 
     suspend fun setExperimentalTeleportDragEnabled(enabled: Boolean) {
         context.skindowsDataStore.edit { it[Keys.EXPERIMENTAL_TELEPORT] = enabled }
+    }
+
+    suspend fun setControlCenterActive(active: Boolean) {
+        context.skindowsDataStore.edit { it[Keys.CONTROL_CENTER_ACTIVE] = active }
+    }
+
+    suspend fun setLastControlTab(tab: String) {
+        context.skindowsDataStore.edit { it[Keys.LAST_CONTROL_TAB] = tab }
     }
 
     suspend fun setLastLaunchedApp(packageName: String, activityName: String, userId: Int) {
