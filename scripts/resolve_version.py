@@ -136,7 +136,7 @@ def resolve_version(
     commit_date_override: Optional[str] = None,
     git_ref_override: Optional[str] = None,
 ) -> Dict[str, object]:
-    if mode not in ("local", "ci", "pr", "release"):
+    if mode not in ("local", "ci", "pr", "release", "auto-release"):
         raise ValueError(f"Unsupported mode: {mode}")
 
     props = load_version_properties(props_path)
@@ -185,6 +185,7 @@ def resolve_version(
         )
 
     is_prerelease = False
+    resolved_tag = tag or ""
     if mode == "release":
         if not tag:
             raise ValueError("--tag is required in release mode")
@@ -202,6 +203,15 @@ def resolve_version(
         version_name = tag[1:]
         is_prerelease = prerelease is not None
         git_ref = f"refs/tags/{tag}"
+        resolved_tag = tag
+    elif mode == "auto-release":
+        if commit_count < 1:
+            raise ValueError("auto-release mode requires at least 1 commit in git history")
+        auto_patch = base_patch + commit_count
+        version_name = f"{base_major}.{base_minor}.{auto_patch}"
+        resolved_tag = f"v{version_name}"
+        is_prerelease = False
+        git_ref = f"refs/tags/{resolved_tag}"
     elif mode == "pr":
         if pr_number is None or pr_number < 1:
             raise ValueError("--pr-number (>= 1) is required in pr mode")
@@ -242,7 +252,7 @@ def resolve_version(
         "build_number": eff_build_number,
         "run_attempt": eff_run_attempt,
         "artifact_name": artifact_name,
-        "tag": tag or "",
+        "tag": resolved_tag,
     }
 
 
@@ -267,7 +277,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         "--props", type=Path, default=Path("version.properties"), help="Path to version.properties"
     )
     parser.add_argument(
-        "--mode", choices=("local", "ci", "pr", "release"), default="local", help="Versioning mode"
+        "--mode",
+        choices=("local", "ci", "pr", "release", "auto-release"),
+        default="local",
+        help="Versioning mode",
     )
     parser.add_argument("--tag", default=None, help="SemVer tag (required for release mode)")
     parser.add_argument("--pr-number", type=int, default=None, help="PR number (required for pr mode)")

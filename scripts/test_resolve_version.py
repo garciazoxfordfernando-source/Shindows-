@@ -247,6 +247,115 @@ class ResolveVersionTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_version_properties(root / "nonexistent.properties")
 
+    def test_auto_release_mode_generates_unique_monotonic_semver_tag(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _init_repo_with_commits(repo, 3)
+            r1 = resolve_version(
+                repo_dir=repo,
+                props_path=repo / "version.properties",
+                mode="auto-release",
+                build_number="12",
+                run_attempt="1",
+                require_git_history=True,
+            )
+            r1_retry = resolve_version(
+                repo_dir=repo,
+                props_path=repo / "version.properties",
+                mode="auto-release",
+                build_number="12",
+                run_attempt="2",
+                require_git_history=True,
+            )
+            # base 1.2.3 + 3 commits => versionName 1.2.6, tag v1.2.6, versionCode 103
+            self.assertEqual(r1["version_code"], 103)
+            self.assertEqual(r1["version_name"], "1.2.6")
+            self.assertEqual(r1["tag"], "v1.2.6")
+            self.assertFalse(r1["is_prerelease"])
+            # Retrying the same commit yields exact same versionCode, versionName, and tag
+            self.assertEqual(r1["version_code"], r1_retry["version_code"])
+            self.assertEqual(r1["version_name"], r1_retry["version_name"])
+            self.assertEqual(r1["tag"], r1_retry["tag"])
+
+            # Next commit increments both versionCode and tag monotonically
+            (repo / "file_4.txt").write_text("fix: issue\n", encoding="utf-8")
+            _git(repo, "add", ".")
+            _git(
+                repo,
+                "commit",
+                "-m",
+                "fix: crash on drag",
+                env_extra={
+                    "GIT_AUTHOR_DATE": "2026-12-04T12:00:00Z",
+                    "GIT_COMMITTER_DATE": "2026-12-04T12:00:00Z",
+                },
+            )
+            r2 = resolve_version(
+                repo_dir=repo,
+                props_path=repo / "version.properties",
+                mode="auto-release",
+                build_number="13",
+                run_attempt="1",
+                require_git_history=True,
+            )
+            self.assertEqual(r2["version_code"], 104)
+            self.assertEqual(r2["tag"], "v1.2.7")
+            self.assertNotEqual(r1["tag"], r2["tag"])
+
+    def test_generate_release_notes_includes_real_junit_counts_and_changelog(self) -> None:
+        from generate_release_notes import render_notes
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            junit_dir = root / "junit"
+            repo.mkdir()
+            junit_dir.mkdir()
+            _init_repo_with_commits(repo, 2)
+            _git(repo, "tag", "-a", "v1.2.5", "-m", "v1.2.5")
+            (repo / "fix.txt").write_text("fix\n", encoding="utf-8")
+            _git(repo, "add", ".")
+            _git(repo, "commit", "-m", "fix: prevent duplicate broadcast")
+            (repo / "feat.txt").write_text("feat\n", encoding="utf-8")
+            _git(repo, "add", ".")
+            _git(repo, "commit", "-m", "feat: automatic releases")
+
+            (junit_dir / "TEST-Sample.xml").write_text(
+                '<testsuite name="com.skindows.SampleTest" tests="12" failures="0" errors="0" skipped="1" time="1.2"/>',
+                encoding="utf-8",
+            )
+            meta = resolve_version(
+                repo_dir=repo,
+                props_path=repo / "version.properties",
+                mode="auto-release",
+                build_number="9",
+                run_attempt="1",
+                require_git_history=True,
+            )
+            meta["variants"] = [
+                {
+                    "variant": "debug_nondebuggable",
+                    "file": "Skindows-v1.2.7-vc104-debug-nondebuggable.apk",
+                    "size_bytes": 13 * 1024 * 1024,
+                    "sha256": "deadbeef" * 8,
+                }
+            ]
+            notes = render_notes(
+                metadata=meta,
+                repo="garciazoxfordfernando-source/Shindows-",
+                junit_dir=junit_dir,
+                repo_dir=repo,
+                python_test_summary="9 aprobadas (0 fallos)",
+            )
+            self.assertIn("## Skindows v1.2.7", notes)
+            self.assertIn("`104`", notes)
+            self.assertIn("fix: prevent duplicate broadcast", notes)
+            self.assertIn("feat: automatic releases", notes)
+            self.assertIn("**12** ejecutadas", notes)
+            self.assertIn("Skindows-v1.2.7-vc104-debug-nondebuggable.apk", notes)
+            self.assertIn("Source code (zip)", notes)
+            self.assertIn("Source code (tar.gz)", notes)
+
 
 if __name__ == "__main__":
     unittest.main()
